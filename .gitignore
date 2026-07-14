@@ -149,6 +149,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -202,6 +204,13 @@ cython_debug/
 # .vscode/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
+
+# Arquivos de comunicacao gerados durante a execucao
+ipc/action.txt
+ipc/action.tmp
+ipc/state.tmp
+ipc/screen.png
+ipc/screen.tmp.png
 
 # Ruff stuff:
 .ruff_cache/
