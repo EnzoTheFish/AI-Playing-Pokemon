@@ -41,9 +41,19 @@ def run(monkeypatch, tmp_path, payload, url="https://example.com/rom"):
 
 
 def test_drive_link_becomes_direct():
-    url = fetch_rom.direct_url("https://drive.google.com/file/d/1AbC-d_9/view?usp=sharing")
-    assert url == "https://drive.usercontent.google.com/download?id=1AbC-d_9&export=download&confirm=t"
+    url = fetch_rom.direct_url("https://drive.google.com/file/d/1AbC-d_9xYz/view?usp=sharing")
+    assert url == "https://drive.usercontent.google.com/download?id=1AbC-d_9xYz&export=download&confirm=t"
     assert "dl=1" in fetch_rom.direct_url("https://www.dropbox.com/s/a/r.gba?dl=0")
+    for link in ["https://drive.google.com/file/u/0/d/1AbCdEfGhIjK/view?usp=drivesdk",
+                 "https://drive.google.com/open?id=1AbCdEfGhIjK&usp=drive_fs",
+                 "https://docs.google.com/uc?export=download&id=1AbCdEfGhIjK"]:
+        assert fetch_rom.drive_id(link) == "1AbCdEfGhIjK"
+
+
+def test_explains_login_page_and_folder():
+    login = b"<html><a href='https://accounts.google.com/ServiceLogin'>x</a></html>"
+    assert "login" in fetch_rom.explain_page("https://drive.google.com/file/d/1AbCdEfGhIjK/view", login)
+    assert "PASTA" in fetch_rom.explain_page("https://drive.google.com/drive/folders/1AbCdEfGhIjK", b"<html>")
 
 
 def test_plain_rom(monkeypatch, tmp_path, capsys):
