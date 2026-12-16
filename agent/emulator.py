@@ -120,8 +120,9 @@ class BridgeEmulator:
         if not names:
             return self.ping()
         wait = self.wait_frames if wait_frames is None else wait_frames
-        if hold_frames is not None:
-            return int(self._cmd(f"PRESS {hold_frames} {wait} {','.join(names)}"))
+        if hold_frames is not None or self.move_hold_frames == self.hold_frames:
+            hold = self.hold_frames if hold_frames is None else hold_frames
+            return int(self._cmd(f"PRESS {hold} {wait} {','.join(names)}"))
         # Agrupa botões seguidos com o mesmo tempo de aperto (setas x outros).
         frame = 0
         for group in split_by_hold(names):
