@@ -318,6 +318,7 @@ python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 | emulator | `mode` | `headless`, `gui`, `attach` ou `mock` |
 | emulator | `rom` | caminho da sua ROM |
 | emulator | `hold_frames`, `wait_frames` | quanto tempo cada botão fica apertado e a espera depois |
+| emulator | `move_hold_frames` | quanto tempo as setas ficam apertadas (13: cada seta vira e anda um quadrado) |
 | emulator | `start_savestate` | começar de um savestate seu |
 | llm | `model` | nome do modelo do Gemini |
 | llm | `price_input_per_m`, `price_output_per_m` | preço por milhão de tokens, usado no cálculo do gasto |
