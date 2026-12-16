@@ -15,6 +15,7 @@ gui_supports_script_flag = false  # true se o seu mGBA aceitar --script (0.11+)
 rom = "roms/firered.gba"       # a ROM é sua: nunca vai para o Git
 port = 8888
 hold_frames = 8                # quantos frames cada botão fica apertado
+move_hold_frames = 13          # setas: com 8 o boneco só vira; de 10 a 16 vira e anda 1 quadrado
 wait_frames = 24               # quantos frames esperar depois de soltar
 settle_frames = 30             # espera extra antes de cada print
 start_savestate = ""           # opcional: savestate para começar a execução

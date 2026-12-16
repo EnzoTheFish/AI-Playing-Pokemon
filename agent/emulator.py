@@ -19,6 +19,18 @@ from pathlib import Path
 from .config import ROOT, resolve
 
 BUTTONS = ("A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "WAIT")
+DIRECTIONS = ("RIGHT", "LEFT", "UP", "DOWN")
+
+
+def split_by_hold(names: list[str]) -> list[list[str]]:
+    """['UP','UP','A','LEFT'] -> [['UP','UP'], ['A'], ['LEFT']]"""
+    groups: list[list[str]] = []
+    for name in names:
+        if groups and (groups[-1][0] in DIRECTIONS) == (name in DIRECTIONS):
+            groups[-1].append(name)
+        else:
+            groups.append([name])
+    return groups
 
 
 class BridgeError(RuntimeError):
@@ -29,10 +41,14 @@ class BridgeEmulator:
     """Cliente TCP do bridge/bridge.lua."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 8888,
-                 hold_frames: int = 8, wait_frames: int = 24, io_timeout_s: float = 120.0):
+                 hold_frames: int = 8, wait_frames: int = 24, io_timeout_s: float = 120.0,
+                 move_hold_frames: int | None = None):
         self.host = host
         self.port = port
         self.hold_frames = hold_frames
+        # Setas ficam apertadas mais tempo: no FireRed um toque curto numa direção nova
+        # só vira o personagem; segurando um pouco mais ele vira e anda um quadrado.
+        self.move_hold_frames = move_hold_frames or hold_frames
         self.wait_frames = wait_frames
         self.io_timeout_s = io_timeout_s
         self._sock: socket.socket | None = None
@@ -103,9 +119,15 @@ class BridgeEmulator:
                 raise ValueError(f"botão inválido: {name}")
         if not names:
             return self.ping()
-        hold = self.hold_frames if hold_frames is None else hold_frames
         wait = self.wait_frames if wait_frames is None else wait_frames
-        return int(self._cmd(f"PRESS {hold} {wait} {','.join(names)}"))
+        if hold_frames is not None:
+            return int(self._cmd(f"PRESS {hold_frames} {wait} {','.join(names)}"))
+        # Agrupa botões seguidos com o mesmo tempo de aperto (setas x outros).
+        frame = 0
+        for group in split_by_hold(names):
+            hold = self.move_hold_frames if group[0] in DIRECTIONS else self.hold_frames
+            frame = int(self._cmd(f"PRESS {hold} {wait} {','.join(group)}"))
+        return frame
 
     def wait(self, frames: int) -> int:
         return int(self._cmd(f"WAIT {int(frames)}"))
@@ -229,7 +251,8 @@ def open_emulator(cfg: dict, log_path: Path | None = None, say=print):
     proc = EmulatorProcess(cfg, log_path)
     proc.start()
     emu = BridgeEmulator(port=int(ecfg["port"]), hold_frames=int(ecfg["hold_frames"]),
-                         wait_frames=int(ecfg["wait_frames"]))
+                         wait_frames=int(ecfg["wait_frames"]),
+                         move_hold_frames=int(ecfg.get("move_hold_frames") or ecfg["hold_frames"]))
     timeout = float(ecfg.get("connect_timeout_s", 30))
     if ecfg["mode"] in ("gui", "attach"):
         timeout = max(timeout, 300.0)

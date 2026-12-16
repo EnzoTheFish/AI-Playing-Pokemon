@@ -18,6 +18,7 @@ DEFAULTS: dict = {
         "rom": "roms/firered.gba",
         "port": 8888,
         "hold_frames": 8,
+        "move_hold_frames": 13,
         "wait_frames": 24,
         "settle_frames": 30,
         "start_savestate": "",
