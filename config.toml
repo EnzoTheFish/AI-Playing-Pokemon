@@ -55,4 +55,6 @@ loop_window = 20
 runs_dir = "runs"
 checkpoint_every = 100
 notes_snapshot_every = 100
-save_frames = true
+save_frames = true             # print de cada turno (o que o agente viu)
+record_video = true            # grava a gameplay para virar vídeo (scripts/make_video.py)
+record_every_frames = 2        # 1 a cada 2 frames = vídeo a 30 fps

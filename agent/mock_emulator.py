@@ -40,6 +40,8 @@ class MockEmulator:
         self.money = 3000
         self.message = ""
         self.closed = False
+        self.rec_dir: Path | None = None
+        self.rec_seq = 0
 
     # -- interface ---------------------------------------------------------
     def connect(self, *a, **kw):
@@ -58,7 +60,26 @@ class MockEmulator:
         for b in buttons:
             self._apply(b.upper())
             self.frame += 32
+            self._record()
         return self.frame
+
+    def record_start(self, folder, every: int) -> int:
+        self.rec_dir = Path(folder)
+        self.rec_dir.mkdir(parents=True, exist_ok=True)
+        self.rec_seq = 0
+        return 0
+
+    def record_stop(self) -> int:
+        self.rec_dir = None
+        return self.rec_seq
+
+    def record_pos(self) -> int:
+        return self.rec_seq
+
+    def _record(self) -> None:
+        if self.rec_dir is not None:
+            self.rec_seq += 1
+            self.screenshot(self.rec_dir / f"{self.rec_seq:07d}.png")
 
     def wait(self, frames: int) -> int:
         self.frame += int(frames)

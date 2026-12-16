@@ -87,6 +87,30 @@ class Agent:
                              acfg["loop_repeat_threshold"], acfg["loop_window"])
         self.metrics = MetricsTracker(state.metrics)
         self._last_hash = state.screen_hashes[-1] if state.screen_hashes else None
+        self.video_part = self._start_recording()
+
+    # -- gravação da gameplay ---------------------------------------------
+    def _start_recording(self) -> str | None:
+        """Cada vez que o emulador abre (início ou retomada) é uma parte nova."""
+        rcfg = self.cfg["run"]
+        if not rcfg.get("record_video") or not hasattr(self.emu, "record_start"):
+            return None
+        video_dir = self.run_dir / "video"
+        part = time.strftime("part_%Y%m%d_%H%M%S")
+        try:
+            self.emu.record_start(video_dir / part, int(rcfg.get("record_every_frames", 2)))
+        except Exception as err:  # noqa: BLE001 - gravar é opcional, jogar não
+            self.log.event("gravacao_falhou", self.state.turn, erro=str(err))
+            return None
+        return part
+
+    def _video_pos(self) -> dict | None:
+        if not self.video_part:
+            return None
+        try:
+            return {"part": self.video_part, "seq": self.emu.record_pos()}
+        except Exception:  # noqa: BLE001
+            return None
 
     # -- configuração gravada ---------------------------------------------
     def _write_run_config(self) -> None:
@@ -150,7 +174,8 @@ class Agent:
         turn = s.turn + 1
         ecfg, acfg, lcfg = self.cfg["emulator"], self.cfg["agent"], self.cfg["llm"]
 
-        # 1. Tela atual
+        # 1. Tela atual (video_start: de onde o vídeo deste turno começa)
+        video_start = self._video_pos()
         if ecfg.get("settle_frames"):
             self.emu.wait(int(ecfg["settle_frames"]))
         frame_path = self.log.frame_path(turn, bool(self.cfg["run"]["save_frames"]))
@@ -222,6 +247,7 @@ class Agent:
             "cost_usd": round(result.cost_usd, 8), "cost_total_usd": round(s.cost_usd, 6),
             "finish_reason": result.finish_reason,
             "error": "; ".join(s.feedback) or None,
+            "video": video_start,
         }
         self.log.turn(record)
         if decision.speech:

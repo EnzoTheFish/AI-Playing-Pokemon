@@ -187,6 +187,7 @@ Dropbox ou qualquer link direto para o arquivo.
      do zero
    - **minutos:** para sozinho, com checkpoint, depois desse tempo
    - **modelo** e **modo:** opcionais
+   - **publicar** e **diario:** página com vídeo e destaques no fim (veja abaixo)
 
 ### Acompanhar e ver os resultados
 
@@ -199,8 +200,37 @@ Dropbox ou qualquer link direto para o arquivo.
   continua dele, então o teto mensal de gasto também segue valendo.
 - Só uma rodada roda por vez; se você começar outra, ela espera a anterior acabar.
 
-**Atenção:** num repositório público, qualquer pessoa vê os logs das rodadas e qualquer
-conta do GitHub baixa o artefato. Eles têm prints do jogo e o raciocínio do agente, mas
+### Vídeo e destaques de cada rodada
+
+Com **publicar** marcado (padrão), cada rodada termina com uma página em **Releases**
+(link também no resumo da rodada), feita para abrir no celular:
+
+- **gameplay.mp4:** o vídeo da sessão, 720x720, com a tela do jogo em cima e embaixo o
+  turno, o que o agente disse, por que apertou cada botão e quais botões. Lugares novos
+  e marcos aparecem numa faixa no topo. Os momentos em que ele pensa não entram, então
+  o vídeo anda no ritmo do jogo.
+- **Momentos:** os turnos mais interessantes (lugar novo, marco, objetivo novo, anotação,
+  pergunta, saída de um travamento), cada um com o print, o que ele pensou e o que fez.
+- **Perguntas que ele se fez** e **o que ele anotou**.
+- **Diário:** com **diario** marcado, o Gemini escreve no topo um texto curto contando a
+  sessão, citando frases reais do agente. Custa menos de 1 centavo e entra no teto mensal.
+- **mosaico.png:** os prints dos destaques numa imagem só.
+
+Os mesmos arquivos ficam no artefato `gameplay` da rodada. Para gerar no seu computador
+(precisa do `ffmpeg`):
+
+```
+python scripts/make_showcase.py runs/PASTA                    # vídeo, destaques e mosaico
+python scripts/make_showcase.py runs/PASTA --diario           # + diário escrito pelo Gemini
+python scripts/make_showcase.py runs/PASTA --desde 101 --ate 200 --rapido 2
+```
+
+A gravação fica em `runs/PASTA/video/` (1 frame a cada 2, uns 2,5 MB por turno) e pode
+ser desligada com `record_video = false` no `config.toml`. No GitHub ela não vai para o
+artefato `execucoes`, só o vídeo pronto.
+
+**Atenção:** num repositório público, qualquer pessoa vê os logs das rodadas, as páginas
+em Releases e qualquer conta do GitHub baixa o artefato. Eles têm prints do jogo e o raciocínio do agente, mas
 não a chave nem a ROM.
 
 ## 6. Rodar numa VM gratuita do Google Cloud
@@ -299,6 +329,7 @@ python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 | agent | `loop_repeat_threshold` | quantas telas iguais contam como travamento |
 | run | `checkpoint_every` | checkpoint a cada N turnos (além dos marcos) |
 | run | `save_frames` | salvar o print de cada turno |
+| run | `record_video`, `record_every_frames` | gravar a gameplay para o vídeo |
 
 ## O que fica gravado
 
@@ -314,6 +345,8 @@ Cada execução cria `runs/AAAA-MM-DD_HHMMSS_modelo[_label]/`:
 | `events.jsonl` | mapas novos, marcos, mudanças no time, insígnias, paradas, erros |
 | `metrics.csv` | por turno: mapa, posição, mapas e quadrados visitados, time, insígnias, dinheiro, custo |
 | `checkpoints/` | savestate + estado do agente, a cada 100 turnos e em cada marco |
+| `video/` | a gameplay gravada (PNG), que vira vídeo com `scripts/make_showcase.py` |
+| `showcase/` | vídeo, destaques e mosaico gerados por `scripts/make_showcase.py` |
 
 E `runs/index.csv` tem uma linha por execução: modelo, prompt, modo, turnos, custo,
 melhor marco, insígnias e motivo da parada. Os marcos acompanhados são: descer a escada,

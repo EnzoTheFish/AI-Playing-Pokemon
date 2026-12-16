@@ -110,6 +110,18 @@ class BridgeEmulator:
     def wait(self, frames: int) -> int:
         return int(self._cmd(f"WAIT {int(frames)}"))
 
+    def record_start(self, folder: str | os.PathLike, every: int) -> int:
+        """Grava 1 a cada `every` frames enquanto botões são apertados."""
+        folder = Path(folder).resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        return int(self._cmd(f"RECORD {int(every)} {folder}").split()[1])
+
+    def record_stop(self) -> int:
+        return int(self._cmd("RECORD OFF").split()[1])
+
+    def record_pos(self) -> int:
+        return int(self._cmd("RECPOS").split()[1])
+
     def screenshot(self, path: str | os.PathLike) -> Path:
         path = Path(path).resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
