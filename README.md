@@ -187,6 +187,7 @@ Dropbox ou qualquer link direto para o arquivo.
      do zero
    - **minutos:** para sozinho, com checkpoint, depois desse tempo
    - **modelo** e **modo:** opcionais
+   - **llm:** `mock` usa uma LLM falsa, sem custo, para testar o resto (o jogo é o de verdade; sempre começa do zero)
    - **publicar** e **diario:** página com vídeo e destaques no fim (veja abaixo)
 
 ### Acompanhar e ver os resultados

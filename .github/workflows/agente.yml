@@ -32,6 +32,11 @@ on:
         type: choice
         options: [puro, assistido]
         default: puro
+      llm:
+        description: "gemini = de verdade; mock = LLM falsa, sem custo (para testar o resto)"
+        type: choice
+        options: [gemini, mock]
+        default: gemini
       publicar:
         description: "Publicar vídeo e destaques numa página (release)"
         type: boolean
@@ -132,11 +137,13 @@ jobs:
           CONTINUAR: ${{ inputs.continuar }}
           MODELO: ${{ inputs.modelo }}
           MODO: ${{ inputs.modo }}
+          LLM: ${{ inputs.llm }}
         run: |
           extra=()
+          [ "$LLM" = "mock" ] && extra+=(--llm mock)
           [ -n "$MODELO" ] && extra+=(--model "$MODELO")
           ultima=$(ls -d runs/2*/ 2>/dev/null | grep -v _mock | while read d; do [ -f "$d/checkpoints/latest.json" ] && echo "$d"; done | sort | tail -1)
-          if [ "$CONTINUAR" = "true" ] && [ -n "$ultima" ]; then
+          if [ "$CONTINUAR" = "true" ] && [ "$LLM" != "mock" ] && [ -n "$ultima" ]; then
             inicio=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['turn'])" "$ultima/checkpoints/latest.json")
             echo "RUN_DIR=${ultima%/}" >> "$GITHUB_ENV"
             echo "INICIO=$((inicio + 1))" >> "$GITHUB_ENV"
