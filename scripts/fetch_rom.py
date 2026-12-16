@@ -13,6 +13,7 @@ import io
 import os
 import re
 import sys
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -20,15 +21,41 @@ from pathlib import Path
 FIRERED_US_10_SHA1 = "41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc"
 
 
+def drive_id(url: str) -> str | None:
+    if "google.com" not in url:
+        return None
+    m = re.search(r"/d/([\w-]{10,})", url) or re.search(r"[?&]id=([\w-]{10,})", url)
+    return m.group(1) if m else None
+
+
 def direct_url(url: str) -> str:
-    m = re.search(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:.*&)?id=)([\w-]+)", url)
-    if m:
-        return f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t"
+    file_id = drive_id(url)
+    if file_id:
+        return f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
     if "dropbox.com" in url:
         url = re.sub(r"([?&])dl=0", r"\1dl=1", url)
         if "dl=1" not in url:
             url += ("&" if "?" in url else "?") + "dl=1"
     return url
+
+
+def explain_page(url: str, page: bytes) -> str:
+    """Diz por que o link devolveu uma página, sem mostrar o link."""
+    low = page[:200_000].lower()
+    host = urllib.parse.urlsplit(url).hostname or "?"
+    if "/folders/" in url:
+        return "o link é de uma PASTA do Drive. Abra a pasta, compartilhe o arquivo da ROM e use o link dele."
+    if "google.com" in host and not drive_id(url):
+        return f"não reconheci o formato do link do Google ({host}). Use o link de 'Compartilhar > Copiar link' do arquivo."
+    if b"accounts.google.com" in low or b"servicelogin" in low or b"you need access" in low or b"request access" in low:
+        return "o Google pediu login: o arquivo não está compartilhado como 'qualquer pessoa com o link'."
+    if b"quota" in low and b"exceeded" in low:
+        return "o Google Drive diz que o limite de downloads do arquivo foi atingido. Tente mais tarde."
+    if b"virus" in low:
+        return "o Google Drive mostrou o aviso de verificação de vírus em vez do arquivo."
+    title = re.search(rb"<title>(.*?)</title>", low, re.S)
+    t = title.group(1).decode("utf-8", "replace").strip()[:80] if title else "sem título"
+    return f"o link ({host}) devolveu uma página ('{t}'), não um arquivo. No Drive, compartilhe como 'qualquer pessoa com o link'."
 
 
 def extract_rom(data: bytes) -> bytes:
@@ -56,8 +83,7 @@ def main(argv: list[str]) -> int:
               "está compartilhado como 'qualquer pessoa com o link'.")
         return 2
     if data[:15].lstrip().lower().startswith((b"<!doctype", b"<html")):
-        print("ERRO: o link devolveu uma página, não um arquivo. No Google Drive, compartilhe "
-              "como 'qualquer pessoa com o link'.")
+        print("ERRO: " + explain_page(url, data))
         return 2
     rom = extract_rom(data)
     if not (1 << 20) <= len(rom) <= (32 << 20):

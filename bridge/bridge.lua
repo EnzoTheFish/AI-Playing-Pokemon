@@ -15,6 +15,10 @@
 --   SAVESTATE <caminho>          -> OK | ERR
 --   LOADSTATE <caminho>          -> OK | ERR
 --   INFO                         -> OK <codigo do jogo> <titulo>
+--   RECORD <n> <pasta>           -> grava 1 a cada <n> frames em <pasta>/0000001.png
+--                                   enquanto houver PRESS/WAIT em andamento; OK <seq>
+--   RECORD OFF                   -> para de gravar; OK <seq>
+--   RECPOS                       -> OK <seq> (quantos frames já foram gravados)
 --
 -- Variáveis de ambiente (opcionais):
 --   BRIDGE_PORT      porta TCP (padrão 8888)
@@ -35,6 +39,10 @@ local server = nil
 local client = nil
 local inbuf = ""
 local frames = 0
+
+-- Gravação da gameplay (frames em PNG, para virar vídeo depois).
+local rec = nil   -- { dir = "...", every = n }
+local recSeq = 0
 
 -- Ação em andamento (PRESS ou WAIT), avançada a cada frame.
 local action = nil
@@ -108,6 +116,18 @@ local function handle(line)
 		if not n or n < 0 then return "ERR uso: WAIT <frames>" end
 		action = { seq = { "WAIT" }, idx = 1, hold = 0, wait = n, phase = "start", left = 0 }
 		return nil
+	elseif cmd == "RECORD" then
+		if rest:upper() == "OFF" then
+			rec = nil
+			return "OK " .. recSeq
+		end
+		local every, dir = rest:match("^(%d+)%s+(.+)$")
+		if not every or tonumber(every) < 1 then return "ERR uso: RECORD <n> <pasta> | RECORD OFF" end
+		rec = { every = tonumber(every), dir = trim(dir) }
+		recSeq = 0
+		return "OK " .. recSeq
+	elseif cmd == "RECPOS" then
+		return "OK " .. recSeq
 	elseif cmd == "SCREENSHOT" then
 		local path = trim(rest)
 		if path == "" then return "ERR falta o caminho" end
@@ -234,6 +254,10 @@ end
 
 local function onFrame()
 	frames = frames + 1
+	if rec and action and frames % rec.every == 0 then
+		recSeq = recSeq + 1
+		emu:screenshot(string.format("%s/%07d.png", rec.dir, recSeq))
+	end
 	if not client then
 		if LOCKSTEP and server and server._s and server._s.select then
 			while not server:hasdata() do server._s:select(1000) end

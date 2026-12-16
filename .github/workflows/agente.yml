@@ -1,6 +1,7 @@
 # Roda o agente na nuvem do GitHub (de graça em repositório público) e guarda os
 # resultados como artefato. Para começar: aba Actions > "Agente (Gemini)" > Run workflow.
 # Precisa dos segredos GEMINI_API_KEY e ROM_URL (veja o README).
+# No fim, publica uma página (release) com o vídeo da gameplay e os destaques.
 name: Agente (Gemini)
 
 on:
@@ -31,6 +32,19 @@ on:
         type: choice
         options: [puro, assistido]
         default: puro
+      llm:
+        description: "gemini = de verdade; mock = LLM falsa, sem custo (para testar o resto)"
+        type: choice
+        options: [gemini, mock]
+        default: gemini
+      publicar:
+        description: "Publicar vídeo e destaques numa página (release)"
+        type: boolean
+        default: true
+      diario:
+        description: "Pedir ao Gemini um diário da sessão (custa menos de 1 centavo)"
+        type: boolean
+        default: true
   push:
     branches: [main]
   pull_request:
@@ -54,7 +68,10 @@ jobs:
   agente:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 345
+    permissions:
+      contents: write   # para criar a página (release) com o vídeo
+      actions: read
     concurrency:
       group: agente
       cancel-in-progress: false
@@ -80,7 +97,7 @@ jobs:
       - name: Instalar dependências
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q build-essential cmake git pkg-config liblua5.4-dev libpng-dev zlib1g-dev libsqlite3-dev libfreetype-dev
+          sudo apt-get install -y -q build-essential cmake git pkg-config liblua5.4-dev libpng-dev zlib1g-dev libsqlite3-dev libfreetype-dev ffmpeg fonts-dejavu-core
           pip install -q -r requirements.txt
 
       - name: Cache do mGBA
@@ -120,22 +137,69 @@ jobs:
           CONTINUAR: ${{ inputs.continuar }}
           MODELO: ${{ inputs.modelo }}
           MODO: ${{ inputs.modo }}
+          LLM: ${{ inputs.llm }}
         run: |
           extra=()
+          [ "$LLM" = "mock" ] && extra+=(--llm mock)
           [ -n "$MODELO" ] && extra+=(--model "$MODELO")
           ultima=$(ls -d runs/2*/ 2>/dev/null | grep -v _mock | while read d; do [ -f "$d/checkpoints/latest.json" ] && echo "$d"; done | sort | tail -1)
-          if [ "$CONTINUAR" = "true" ] && [ -n "$ultima" ]; then
-            echo "Continuando $ultima"
+          if [ "$CONTINUAR" = "true" ] && [ "$LLM" != "mock" ] && [ -n "$ultima" ]; then
+            inicio=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['turn'])" "$ultima/checkpoints/latest.json")
+            echo "RUN_DIR=${ultima%/}" >> "$GITHUB_ENV"
+            echo "INICIO=$((inicio + 1))" >> "$GITHUB_ENV"
+            echo "Continuando $ultima do turno $inicio"
             python -u main.py --resume "$ultima" --more-turns "$TURNOS" --more-cost "$CUSTO" --max-minutes "$MINUTOS" "${extra[@]}"
           else
+            echo "INICIO=1" >> "$GITHUB_ENV"
+            trap 'echo "RUN_DIR=$(ls -d runs/2*_actions/ | sort | tail -1 | sed "s#/\$##")" >> "$GITHUB_ENV"' EXIT
             python -u main.py --max-turns "$TURNOS" --max-cost "$CUSTO" --max-minutes "$MINUTOS" --mode "$MODO" --label actions "${extra[@]}"
           fi
 
+      - name: Vídeo e destaques
+        if: always() && env.RUN_DIR != ''
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DIARIO: ${{ inputs.diario }}
+          PUBLICAR: ${{ inputs.publicar }}
+        run: |
+          tag="rodada-${{ github.run_number }}-${{ github.run_attempt }}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          opts=(--desde "$INICIO" --saida showcase)
+          [ "$DIARIO" = "true" ] && opts+=(--diario)
+          [ "$PUBLICAR" = "true" ] && opts+=(--url-base "https://github.com/${{ github.repository }}/releases/download/$tag")
+          python scripts/make_showcase.py "$RUN_DIR" "${opts[@]}"
+
+      - name: Publicar a página da rodada
+        id: release
+        if: always() && inputs.publicar && hashFiles('showcase/destaques.md') != ''
+        continue-on-error: true
+        run: |
+          fim=$(python -c "import json; t=[json.loads(l) for l in open('$RUN_DIR/turns.jsonl')]; print(t[-1]['turn'])")
+          files=(showcase/destaques.md showcase/mosaico.png showcase/t*.png)
+          [ -f showcase/gameplay.mp4 ] && files+=(showcase/gameplay.mp4)
+          gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+            --title "Rodada ${{ github.run_number }}: turnos $INICIO a $fim" \
+            --notes-file showcase/destaques.md "${files[@]}"
+          url="https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Página da rodada: $url"
+
       - name: Resumo
         if: always()
+        env:
+          PAGINA: ${{ steps.release.outputs.url }}
         run: |
+          if [ -n "$PAGINA" ]; then
+            {
+              echo "## ▶ [Vídeo e destaques desta rodada]($PAGINA)"
+              echo
+              echo "![Mosaico](https://github.com/${{ github.repository }}/releases/download/$TAG/mosaico.png)"
+              echo
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -d runs ]; then
-            python scripts/ci_summary.py runs | tee -a "$GITHUB_STEP_SUMMARY"
+            python scripts/ci_summary.py runs ${RUN_DIR:+"$RUN_DIR"} | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Guardar os resultados
@@ -146,5 +210,14 @@ jobs:
           path: |
             runs/
             !runs/smoke/
+            !runs/**/video/
           retention-days: 30
           if-no-files-found: ignore
+
+      - name: Guardar o vídeo e os destaques
+        if: always() && hashFiles('showcase/destaques.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gameplay
+          path: showcase/
+          retention-days: 30

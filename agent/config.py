@@ -58,6 +58,8 @@ DEFAULTS: dict = {
         "checkpoint_every": 100,
         "notes_snapshot_every": 100,
         "save_frames": True,
+        "record_video": True,
+        "record_every_frames": 2,
     },
 }
 
