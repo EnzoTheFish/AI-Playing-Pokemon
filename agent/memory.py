@@ -117,7 +117,8 @@ class Memory:
         self.s.pending_summary = []
 
     # -- prompt -------------------------------------------------------------
-    def render(self, turn: int, stuck_count: int, ram_text: str | None = None) -> str:
+    def render(self, turn: int, stuck_count: int, ram_text: str | None = None,
+               motion_warning: str | None = None) -> str:
         parts = [f"Turno {turn}."]
         parts += ["", "## Objetivo atual", self.s.goal or "(nenhum ainda; defina um com set_goal)"]
         parts += ["", "## Suas anotações"]
@@ -130,7 +131,9 @@ class Memory:
         parts += ["", "## Últimos turnos"]
         parts += [format_entry(e) for e in self.s.history] or ["(este é o primeiro turno)"]
         warnings = []
-        if stuck_count >= self.loop_threshold:
+        if motion_warning:
+            warnings.append(motion_warning)
+        elif stuck_count >= self.loop_threshold:
             warnings.append(
                 f"Esta mesma tela apareceu {stuck_count} vezes nos últimos {len(self.s.screen_hashes)} turnos. "
                 "Você parece preso. Pare, pense no que já tentou e tente algo diferente.")
@@ -146,7 +149,12 @@ class Memory:
 
 def format_entry(e: dict) -> str:
     buttons = " ".join(e.get("buttons") or ["WAIT"])
-    changed = "tela mudou" if e.get("screen_changed") else "tela igual"
+    if e.get("screen_changed"):
+        changed = "tela mudou"
+    elif e.get("screen_change"):
+        changed = "tela quase igual"
+    else:
+        changed = "tela igual"
     reason = (e.get("reason") or "").replace("\n", " ")
     if len(reason) > 160:
         reason = reason[:157] + "..."

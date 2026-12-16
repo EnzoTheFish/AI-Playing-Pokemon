@@ -345,6 +345,13 @@ def score_turn(t: dict, prev: dict | None, run: Run) -> tuple[float, list[str]]:
     if prev is not None and (prev.get("screen_repeats") or 0) >= 4 and (t.get("screen_repeats") or 0) <= 1:
         score += 3
         why.append("saiu de um travamento")
+    if prev is not None and prev.get("motion_warning") and not t.get("motion_warning") \
+            and (t.get("screen_change") or 0) >= 0.005:
+        score += 3
+        why.append("saiu do lugar depois do aviso")
+    elif t.get("motion_warning"):
+        score += 1
+        why.append("recebeu aviso de tela parada")
     if (t.get("screen_repeats") or 0) >= 6:
         score += 1
         why.append("travado")

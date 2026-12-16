@@ -13,6 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import ram as ramlib
+from . import screen as screenlib
 from .budget import SpendLedger, budget_stop_reason
 from .checkpoint import latest_checkpoint, load_checkpoint, save_checkpoint
 from .config import ROOT, resolve
@@ -87,7 +88,41 @@ class Agent:
                              acfg["loop_repeat_threshold"], acfg["loop_window"])
         self.metrics = MetricsTracker(state.metrics)
         self._last_hash = state.screen_hashes[-1] if state.screen_hashes else None
+        self._thumbs: list = []  # miniaturas das últimas telas (não vão para o checkpoint)
         self.video_part = self._start_recording()
+
+    # -- a jogada anterior mudou a tela? ------------------------------------
+    def _observe_motion(self, frame_path: Path, screen_hash: str) -> float | None:
+        """Compara a tela atual com a do turno anterior e marca o resultado no histórico."""
+        s, acfg = self.state, self.cfg["agent"]
+        try:
+            thumb = screenlib.thumbnail(frame_path)
+        except Exception:  # noqa: BLE001
+            thumb = None
+        change = None
+        if thumb is not None and self._thumbs:
+            change = round(screenlib.change_fraction(self._thumbs[-1], thumb), 4)
+        if s.history:
+            if change is not None:
+                s.history[-1]["screen_changed"] = change >= float(acfg.get("change_threshold", 0.005))
+                s.history[-1]["screen_change"] = change
+            else:  # primeiro turno depois de retomar: só dá para comparar o hash
+                s.history[-1]["screen_changed"] = screen_hash != self._last_hash
+        if thumb is not None:
+            self._thumbs.append(thumb)
+            self._thumbs = self._thumbs[-(int(acfg.get("circle_window", 12)) + 1):]
+        return change
+
+    def _circling(self) -> tuple[int, int] | None:
+        """(jogadas, telas) quando as últimas jogadas só alternaram entre poucas telas."""
+        acfg = self.cfg["agent"]
+        window, max_screens = int(acfg.get("circle_window", 12)), int(acfg.get("circle_max_screens", 0))
+        if window <= 0 or max_screens <= 0 or len(self._thumbs) < window + 1:
+            return None
+        if len(self.state.history) < window:
+            return None
+        screens = screenlib.count_distinct(self._thumbs, float(acfg.get("change_threshold", 0.005)))
+        return (window, screens) if screens <= max_screens else None
 
     # -- gravação da gameplay ---------------------------------------------
     def _start_recording(self) -> str | None:
@@ -181,10 +216,11 @@ class Agent:
         frame_path = self.log.frame_path(turn, bool(self.cfg["run"]["save_frames"]))
         self.emu.screenshot(frame_path)
         image_png, screen_hash = prepare_image(frame_path, int(lcfg.get("image_scale", 2)))
-        if s.history:
-            s.history[-1]["screen_changed"] = screen_hash != self._last_hash
+        change = self._observe_motion(frame_path, screen_hash)
         self._last_hash = screen_hash
         repeats = self.memory.observe_screen(screen_hash)
+        motion = screenlib.motion_warning(s.history, int(acfg.get("still_turns", 0)),
+                                          self._circling())
 
         # 2. RAM: só para logs e métricas
         try:
@@ -206,7 +242,7 @@ class Agent:
 
         # 4. LLM
         ram_text = ramlib.describe_for_prompt(ram) if acfg["mode"] == "assistido" else None
-        prompt = self.memory.render(turn, repeats, ram_text)
+        prompt = self.memory.render(turn, repeats, ram_text, motion)
         try:
             result = self.llm.decide(self.system_prompt, prompt, image_png)
             s.consecutive_errors = 0
@@ -238,6 +274,7 @@ class Agent:
             "turn": turn, "ts": ts, "latency_ms": result.latency_ms, "model": result.model,
             "frame": frame_path.name if self.cfg["run"]["save_frames"] else None,
             "screen_hash": screen_hash, "screen_repeats": repeats,
+            "screen_change": change, "motion_warning": motion,
             "reasoning": result.thoughts, "text": result.text,
             "reason": decision.reason, "speech": decision.speech,
             "tool_calls": decision.tool_calls, "executed": executed,

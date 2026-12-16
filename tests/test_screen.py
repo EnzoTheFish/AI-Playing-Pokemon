@@ -1,0 +1,50 @@
+from PIL import Image, ImageDraw
+
+from agent import screen
+from agent.memory import AgentState, Memory, format_entry
+
+
+def frame(x: int, small_dot: bool = False) -> Image.Image:
+    img = Image.new("RGB", (240, 160), (40, 120, 40))
+    d = ImageDraw.Draw(img)
+    for i in range(0, 240, 16):  # "mapa" que rola quando o boneco anda
+        d.rectangle([(i + x) % 240, 20, (i + x) % 240 + 7, 140], fill=(200, 200, 60))
+    if small_dot:
+        d.rectangle([118, 78, 121, 81], fill=(255, 0, 0))
+    return img
+
+
+def thumb(img, tmp_path, name):
+    p = tmp_path / name
+    img.save(p)
+    return screen.thumbnail(p)
+
+
+def test_change_fraction_small_vs_big(tmp_path):
+    a = thumb(frame(0), tmp_path, "a.png")
+    dot = thumb(frame(0, small_dot=True), tmp_path, "b.png")
+    moved = thumb(frame(8), tmp_path, "c.png")
+    assert screen.change_fraction(a, a) == 0
+    assert screen.change_fraction(a, dot) < 0.005
+    assert screen.change_fraction(a, moved) > 0.2
+    assert screen.count_distinct([a, dot, moved, a], 0.005) == 2
+
+
+def test_still_warning_lists_attempts():
+    hist = [{"turn": 1, "buttons": ["A"], "screen_changed": True},
+            {"turn": 2, "buttons": ["LEFT"], "screen_changed": False, "screen_change": 0.004},
+            {"turn": 3, "buttons": ["UP"], "screen_changed": False},
+            {"turn": 4, "buttons": ["LEFT"], "screen_changed": False}]
+    w = screen.motion_warning(hist, 3, None)
+    assert "últimas 3 jogadas" in w and "LEFT (2x)" in w and "UP" in w and "o que já tentei" in w
+    assert screen.motion_warning(hist, 4, None) is None
+    assert "tela quase igual" in format_entry(hist[1]) and "tela igual" in format_entry(hist[2])
+
+
+def test_circling_warning_and_render():
+    hist = [{"turn": t, "buttons": ["LEFT" if t % 2 else "RIGHT"], "screen_changed": True} for t in range(1, 13)]
+    w = screen.motion_warning(hist, 3, (12, 2))
+    assert "12 jogadas" in w and "2 imagens" in w and "círculo" in w
+    m = Memory(AgentState())
+    text = m.render(13, stuck_count=1, motion_warning=w)
+    assert "## Avisos" in text and "círculo" in text
