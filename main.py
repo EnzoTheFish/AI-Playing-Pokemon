@@ -35,6 +35,9 @@ def parse_args(argv=None):
     p.add_argument("--max-cost", type=float, help="teto de gasto em US$ da execução")
     p.add_argument("--mode", choices=["puro", "assistido"], help="o que o agente recebe no prompt")
     p.add_argument("--emulator", choices=["headless", "gui", "attach", "mock"], help="como abrir o mGBA")
+    p.add_argument("--more-turns", type=int, help="ao retomar: roda mais N turnos a partir de onde parou")
+    p.add_argument("--more-cost", type=float, help="ao retomar: pode gastar mais US$ X nesta sessão")
+    p.add_argument("--max-minutes", type=float, help="para com checkpoint depois de N minutos")
     p.add_argument("--label", default="", help="texto extra no nome da pasta da execução")
     return p.parse_args(argv)
 
@@ -56,6 +59,8 @@ def build_overrides(args) -> dict:
         o.setdefault("budget", {})["max_cost_usd"] = args.max_cost
     if args.mode:
         o.setdefault("agent", {})["mode"] = args.mode
+    if args.max_minutes is not None:
+        o.setdefault("budget", {})["max_minutes"] = args.max_minutes
     return o
 
 
@@ -124,6 +129,11 @@ def main(argv=None) -> int:
     emu, proc = open_emulator(cfg, log_path=run_dir / "mgba.log")
     try:
         agent = Agent(cfg, emu, llm, run_dir, resume=bool(resume_dir))
+        # Tetos "a mais": contados a partir de onde a execução está agora.
+        if args.more_turns is not None:
+            agent.cfg["budget"]["max_turns"] = agent.state.turn + args.more_turns
+        if args.more_cost is not None:
+            agent.cfg["budget"]["max_cost_usd"] = agent.state.cost_usd + args.more_cost
         reason = agent.run()
     finally:
         emu.close()

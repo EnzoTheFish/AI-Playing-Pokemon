@@ -149,7 +149,61 @@ Se o mGBA já estiver aberto com o script carregado, use `mode = "attach"` (ou
 Nesse modo o jogo roda em tempo real (60 fps), então a execução é mais lenta que no
 headless. Ainda não foi testado no Windows; veja as limitações abaixo.
 
-## 5. Rodar numa VM gratuita do Google Cloud
+## 5. Rodar na nuvem do GitHub, pelo celular
+
+O repositório tem um workflow (`.github/workflows/agente.yml`) que roda o agente nas
+máquinas do GitHub. Em repositório público isso não custa nada, e você começa e
+acompanha tudo pelo navegador do celular, com o computador desligado. Cada rodada pode
+durar até umas 5 horas.
+
+### Uma vez só: os dois segredos
+
+Os segredos ficam guardados no GitHub e nunca aparecem nos logs nem para quem vê o
+repositório. Abra o github.com no navegador do celular (o app do GitHub não mostra essa
+tela; se preciso, peça a "versão para computador").
+
+1. No repositório, vá em **Settings > Secrets and variables > Actions > New repository
+   secret**.
+2. Crie `GEMINI_API_KEY` com a sua chave do Gemini.
+3. Coloque a sua ROM no Google Drive (no app do Drive: **+ > Upload**). Pode ser o
+   `.gba` ou um `.zip` com o `.gba` dentro.
+4. No Drive, toque nos três pontos do arquivo > **Compartilhar** > em "Acesso geral"
+   escolha **Qualquer pessoa com o link** > **Copiar link**.
+5. Volte ao GitHub e crie o segredo `ROM_URL` com esse link.
+
+Só quem tem o link baixa a ROM, e o link fica guardado como segredo. Depois dos testes
+você pode voltar o compartilhamento para "Restrito" no Drive; aí as próximas rodadas
+param no passo "Baixar a ROM" até você liberar de novo. Também funciona um link do
+Dropbox ou qualquer link direto para o arquivo.
+
+### Começar uma rodada
+
+1. O workflow só aparece depois que este código estiver no branch `main`.
+2. Abra a aba **Actions** > **Agente (Gemini)** > **Run workflow**.
+3. Preencha e toque em **Run workflow**:
+   - **turnos:** quantos turnos rodar agora (padrão 100)
+   - **custo_max:** gasto máximo desta rodada em US$ (padrão 0,20)
+   - **continuar:** marcado continua a última execução do checkpoint; desmarcado começa
+     do zero
+   - **minutos:** para sozinho, com checkpoint, depois desse tempo
+   - **modelo** e **modo:** opcionais
+
+### Acompanhar e ver os resultados
+
+- Durante a rodada, abra o passo **Rodar o agente** para ver o progresso (uma linha a
+  cada 10 turnos).
+- No fim, a página da rodada mostra um resumo: turnos, gasto, onde o agente está,
+  marcos, os últimos turnos com o motivo de cada um e as anotações do agente.
+- Tudo o que foi gravado (logs, prints, métricas, savestates) fica no artefato
+  `execucoes`, no fim da página, por 30 dias. A rodada seguinte baixa esse artefato e
+  continua dele, então o teto mensal de gasto também segue valendo.
+- Só uma rodada roda por vez; se você começar outra, ela espera a anterior acabar.
+
+**Atenção:** num repositório público, qualquer pessoa vê os logs das rodadas e qualquer
+conta do GitHub baixa o artefato. Eles têm prints do jogo e o raciocínio do agente, mas
+não a chave nem a ROM.
+
+## 6. Rodar numa VM gratuita do Google Cloud
 
 Útil para deixar rodando com o computador desligado. O nível "Always Free" do Google
 Cloud inclui uma VM e2-micro por mês. Confira as condições atuais em
@@ -217,6 +271,8 @@ python main.py --smoke               # só testa a ponte com o mGBA
 python main.py --max-turns 300 --max-cost 0.30 --label teste
 python main.py --mode assistido      # agente recebe também dados da RAM
 python main.py --resume runs/2026-12-16_101500_gemini-3.1-flash-lite
+python main.py --resume runs/PASTA --more-turns 100 --more-cost 0.20   # mais 100 turnos a partir de onde parou
+python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 ```
 
 `Ctrl+C` para com calma: termina o turno, salva um checkpoint e escreve o índice.
@@ -237,6 +293,7 @@ python main.py --resume runs/2026-12-16_101500_gemini-3.1-flash-lite
 | budget | `max_cost_usd` | teto de gasto da execução |
 | budget | `monthly_cap_usd` | teto somado do mês (guardado em `runs/spend.json`) |
 | budget | `stop_on_quota` | parar quando a cota diária acabar |
+| budget | `max_minutes` | parar com checkpoint depois de N minutos (0 = sem limite) |
 | agent | `mode` | `puro` (só a tela) ou `assistido` |
 | agent | `history_turns`, `summary_every` | memória curta e frequência dos resumos |
 | agent | `loop_repeat_threshold` | quantas telas iguais contam como travamento |
@@ -288,6 +345,7 @@ MGBA_HEADLESS=tools/mgba/bin/mgba-headless POKEMON_ROM=roms/firered.gba pytest
   números de mapa vêm do projeto de decompilação (pret/pokefirered) e podem precisar de
   ajuste.
 - O desempenho numa e2-micro não foi medido.
+- O workflow do GitHub Actions ainda não rodou de verdade (só os comandos dele foram testados aqui).
 - Não foi confirmado se o tráfego para a API do Gemini conta no limite de saída
   gratuito da VM.
 

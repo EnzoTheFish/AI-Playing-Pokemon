@@ -40,6 +40,7 @@ max_turns = 200                # teto de turnos por execução
 max_cost_usd = 0.50            # teto de gasto por execução
 monthly_cap_usd = 8.00         # teto somado de todas as execuções no mês
 stop_on_quota = true           # para (com checkpoint) se a cota diária acabar
+max_minutes = 0                # para com checkpoint depois de N minutos (0 = sem limite)
 
 [agent]
 prompt = "prompts/system_v1.md"

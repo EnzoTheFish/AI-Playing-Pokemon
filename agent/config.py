@@ -42,6 +42,7 @@ DEFAULTS: dict = {
         "max_cost_usd": 0.50,
         "monthly_cap_usd": 8.00,
         "stop_on_quota": True,
+        "max_minutes": 0,
     },
     "agent": {
         "prompt": "prompts/system_v1.md",

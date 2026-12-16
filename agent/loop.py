@@ -115,11 +115,17 @@ class Agent:
 
         try:
             signal.signal(signal.SIGINT, on_sigint)
+            signal.signal(signal.SIGTERM, on_sigint)  # GitHub Actions cancela com SIGTERM
         except ValueError:
             old_handler = None  # fora da thread principal (testes)
         try:
             max_turns = int(self.cfg["budget"]["max_turns"])
+            max_minutes = float(self.cfg["budget"].get("max_minutes") or 0)
+            deadline = time.monotonic() + max_minutes * 60 if max_minutes > 0 else None
             while not self.stop_reason:
+                if deadline is not None and time.monotonic() >= deadline:
+                    self.stop_reason = f"teto de tempo ({max_minutes:g} min)"
+                    break
                 if self._interrupted:
                     self.stop_reason = "interrompido pelo usuário"
                     break
