@@ -97,6 +97,8 @@ def test_quota_stops_with_checkpoint(tmp_path):
 def test_stuck_warning_reaches_prompt(tmp_path):
     cfg = make_cfg(tmp_path)
     cfg["budget"]["max_turns"] = 12
+    cfg["agent"]["still_turns"] = 0  # só o aviso antigo (mesma tela N vezes)
+    cfg["agent"]["circle_max_screens"] = 0
     prompts = []
 
     class Spy(MockLLM):
@@ -107,3 +109,21 @@ def test_stuck_warning_reaches_prompt(tmp_path):
     run_dir = new_run_dir(tmp_path / "runs", "mock")
     run_agent(cfg, run_dir, llm=Spy(cfg, stuck=True))
     assert any("preso" in p for p in prompts[8:])
+
+
+def test_motion_warning_when_screen_does_not_change(tmp_path):
+    cfg = make_cfg(tmp_path)
+    cfg["budget"]["max_turns"] = 8
+    prompts = []
+
+    class Spy(MockLLM):
+        def decide(self, system, text, image):
+            prompts.append(text)
+            return super().decide(system, text, image)
+
+    run_dir = new_run_dir(tmp_path / "runs", "mock")
+    run_agent(cfg, run_dir, llm=Spy(cfg, stuck=True))
+    assert not any("não mudaram a tela" in p for p in prompts[:3])
+    assert any("não mudaram a tela" in p and "o que já tentei" in p for p in prompts[4:])
+    turns = [json.loads(line) for line in (run_dir / "turns.jsonl").read_text().splitlines()]
+    assert any(t.get("motion_warning") for t in turns)

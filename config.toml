@@ -50,6 +50,11 @@ summary_every = 25
 max_buttons_per_turn = 5
 loop_repeat_threshold = 8      # mesma tela N vezes -> aviso de travamento
 loop_window = 20
+# Aviso quando as jogadas não mudam a tela (comparação de pixels, sem dica do jogo)
+change_threshold = 0.005       # menos que 0,5% dos pixels mudou = "quase igual"
+still_turns = 3                # N jogadas seguidas sem mudar a tela -> aviso (0 = desliga)
+circle_window = 12             # olha as últimas N jogadas...
+circle_max_screens = 3         # ...e avisa se só houve até N telas diferentes (0 = desliga)
 
 [run]
 runs_dir = "runs"

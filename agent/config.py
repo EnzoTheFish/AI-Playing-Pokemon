@@ -52,6 +52,10 @@ DEFAULTS: dict = {
         "max_buttons_per_turn": 5,
         "loop_repeat_threshold": 8,
         "loop_window": 20,
+        "change_threshold": 0.005,
+        "still_turns": 3,
+        "circle_window": 12,
+        "circle_max_screens": 3,
     },
     "run": {
         "runs_dir": "runs",

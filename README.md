@@ -17,8 +17,11 @@ por mês.
 No modo `puro` (padrão) o agente vê só a tela. No modo `assistido` ele recebe também
 mapa, posição e time lidos da RAM.
 
-A cada 25 turnos o agente resume o que aconteceu. Se a mesma tela se repete 8 vezes, ele
-recebe um aviso de que está travado.
+A cada 25 turnos o agente resume o que aconteceu. A cada jogada, o programa compara a tela
+antes e depois, só pelos pixels. Se as últimas 3 jogadas não mudaram a tela, ou se as últimas
+12 só alternaram entre poucas telas, o agente recebe um aviso com a lista do que já tentou e
+o pedido para anotar isso. Não há nenhuma dica do jogo: é o retorno que um humano teria só
+de olhar.
 
 ## Estrutura
 
@@ -328,6 +331,9 @@ python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 | agent | `mode` | `puro` (só a tela) ou `assistido` |
 | agent | `history_turns`, `summary_every` | memória curta e frequência dos resumos |
 | agent | `loop_repeat_threshold` | quantas telas iguais contam como travamento |
+| agent | `change_threshold` | fração dos pixels que precisa mudar para a jogada contar como "mudou a tela" (0,005 = 0,5%) |
+| agent | `still_turns` | jogadas seguidas sem mudar a tela antes do aviso (0 desliga) |
+| agent | `circle_window`, `circle_max_screens` | avisa quando as últimas N jogadas só alternaram entre poucas telas (andando em círculo) |
 | run | `checkpoint_every` | checkpoint a cada N turnos (além dos marcos) |
 | run | `save_frames` | salvar o print de cada turno |
 | run | `record_video`, `record_every_frames` | gravar a gameplay para o vídeo |
