@@ -1,0 +1,58 @@
+# Configuração do agente. Caminhos relativos são relativos a esta pasta.
+# Chaves de API NUNCA entram aqui: vão na variável de ambiente GEMINI_API_KEY
+# (ou num arquivo .env, que o Git ignora).
+
+[emulator]
+# "headless": mgba-headless sem janela (servidor/VM, sem placa de vídeo).
+# "gui": mGBA com janela; você carrega o bridge/bridge.lua pelo menu
+#        Tools > Scripting (mGBA 0.10.x) ou o launcher passa --script (0.11+).
+# "attach": não abre nada, só conecta num mGBA que já está rodando o bridge.
+# "mock": emulador falso, para testar sem ROM.
+mode = "headless"
+headless_binary = "tools/mgba/bin/mgba-headless"
+gui_binary = "mGBA"            # no Windows, algo como "C:/mGBA/mGBA.exe"
+gui_supports_script_flag = false  # true se o seu mGBA aceitar --script (0.11+)
+rom = "roms/firered.gba"       # a ROM é sua: nunca vai para o Git
+port = 8888
+hold_frames = 8                # quantos frames cada botão fica apertado
+wait_frames = 24               # quantos frames esperar depois de soltar
+settle_frames = 30             # espera extra antes de cada print
+start_savestate = ""           # opcional: savestate para começar a execução
+
+[llm]
+provider = "gemini"            # "gemini" ou "mock"
+# Modelo barato da família Flash-Lite. Confira o nome atual em
+# https://ai.google.dev/gemini-api/docs/models antes de rodar.
+model = "gemini-3.1-flash-lite"
+# Preço em US$ por 1 milhão de tokens (confira na página de preços).
+price_input_per_m = 0.25
+price_output_per_m = 1.50
+thinking_level = "low"         # "" desliga; valores: minimal, low, medium, high
+include_thoughts = true        # grava o resumo do raciocínio no log
+temperature = 1.0
+max_output_tokens = 1024
+timeout_s = 60
+max_requests_per_minute = 10   # respeite o limite do seu plano no AI Studio
+image_scale = 2                # 240x160 -> 480x320
+
+[budget]
+max_turns = 200                # teto de turnos por execução
+max_cost_usd = 0.50            # teto de gasto por execução
+monthly_cap_usd = 8.00         # teto somado de todas as execuções no mês
+stop_on_quota = true           # para (com checkpoint) se a cota diária acabar
+max_minutes = 0                # para com checkpoint depois de N minutos (0 = sem limite)
+
+[agent]
+prompt = "prompts/system_v1.md"
+mode = "puro"                  # "puro": só a tela; "assistido": + dados da RAM no prompt
+history_turns = 15
+summary_every = 25
+max_buttons_per_turn = 5
+loop_repeat_threshold = 8      # mesma tela N vezes -> aviso de travamento
+loop_window = 20
+
+[run]
+runs_dir = "runs"
+checkpoint_every = 100
+notes_snapshot_every = 100
+save_frames = true

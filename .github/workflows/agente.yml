@@ -1,0 +1,150 @@
+# Roda o agente na nuvem do GitHub (de graça em repositório público) e guarda os
+# resultados como artefato. Para começar: aba Actions > "Agente (Gemini)" > Run workflow.
+# Precisa dos segredos GEMINI_API_KEY e ROM_URL (veja o README).
+name: Agente (Gemini)
+
+on:
+  workflow_dispatch:
+    inputs:
+      turnos:
+        description: "Quantos turnos rodar agora"
+        default: "100"
+        required: true
+      custo_max:
+        description: "Gasto máximo desta rodada, em US$"
+        default: "0.20"
+        required: true
+      continuar:
+        description: "Continuar a última execução (desmarque para começar do zero; o modo só vale ao começar)"
+        type: boolean
+        default: true
+      minutos:
+        description: "Para sozinho depois de N minutos (máx. 300)"
+        default: "120"
+        required: true
+      modelo:
+        description: "Modelo do Gemini (vazio = o do config.toml)"
+        default: ""
+        required: false
+      modo:
+        description: "puro = só a tela; assistido = tela + dados da RAM"
+        type: choice
+        options: [puro, assistido]
+        default: puro
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  testes:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  agente:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    concurrency:
+      group: agente
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Conferir os segredos
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ROM_URL: ${{ secrets.ROM_URL }}
+        run: |
+          ok=1
+          if [ -z "$GEMINI_API_KEY" ]; then echo "::error::Falta o segredo GEMINI_API_KEY (Settings > Secrets and variables > Actions)."; ok=0; fi
+          if [ -z "$ROM_URL" ]; then echo "::error::Falta o segredo ROM_URL com o link da sua ROM (veja o README)."; ok=0; fi
+          [ "$ok" = 1 ]
+
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential cmake git pkg-config liblua5.4-dev libpng-dev zlib1g-dev libsqlite3-dev libfreetype-dev
+          pip install -q -r requirements.txt
+
+      - name: Cache do mGBA
+        id: cache-mgba
+        uses: actions/cache@v4
+        with:
+          path: tools/mgba
+          key: mgba-${{ runner.os }}-ubuntu24-${{ hashFiles('scripts/build_mgba_headless.sh', 'scripts/mgba-headless-video-buffer.patch') }}
+
+      - name: Compilar o mgba-headless
+        if: steps.cache-mgba.outputs.cache-hit != 'true'
+        run: bash scripts/build_mgba_headless.sh
+
+      - name: Baixar a ROM
+        env:
+          ROM_URL: ${{ secrets.ROM_URL }}
+        run: python scripts/fetch_rom.py roms/firered.gba
+
+      - name: Recuperar as execuções anteriores
+        run: |
+          mkdir -p runs
+          id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=execucoes&per_page=20" --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > /tmp/execucoes.zip
+            unzip -q -o /tmp/execucoes.zip -d runs
+            echo "Execuções anteriores recuperadas (artefato $id)."
+          else
+            echo "Nenhuma execução anterior: começando do zero."
+          fi
+
+      - name: Rodar o agente
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TURNOS: ${{ inputs.turnos }}
+          CUSTO: ${{ inputs.custo_max }}
+          MINUTOS: ${{ inputs.minutos }}
+          CONTINUAR: ${{ inputs.continuar }}
+          MODELO: ${{ inputs.modelo }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          extra=()
+          [ -n "$MODELO" ] && extra+=(--model "$MODELO")
+          ultima=$(ls -d runs/2*/ 2>/dev/null | grep -v _mock | while read d; do [ -f "$d/checkpoints/latest.json" ] && echo "$d"; done | sort | tail -1)
+          if [ "$CONTINUAR" = "true" ] && [ -n "$ultima" ]; then
+            echo "Continuando $ultima"
+            python -u main.py --resume "$ultima" --more-turns "$TURNOS" --more-cost "$CUSTO" --max-minutes "$MINUTOS" "${extra[@]}"
+          else
+            python -u main.py --max-turns "$TURNOS" --max-cost "$CUSTO" --max-minutes "$MINUTOS" --mode "$MODO" --label actions "${extra[@]}"
+          fi
+
+      - name: Resumo
+        if: always()
+        run: |
+          if [ -d runs ]; then
+            python scripts/ci_summary.py runs | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Guardar os resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: execucoes
+          path: |
+            runs/
+            !runs/smoke/
+          retention-days: 30
+          if-no-files-found: ignore
