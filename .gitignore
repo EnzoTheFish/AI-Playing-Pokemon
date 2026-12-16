@@ -216,3 +216,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- ai-playing-pokemon ---
+# ROMs, saves e savestates são seus e não vão para o Git
+roms/
+Roms/
+*.gba
+*.gb
+*.gbc
+*.sav
+*.ss[0-9]
+# mGBA compilado e código-fonte baixado pelo scripts/build_mgba_headless.sh
+tools/
+Emulador/
+# Execuções do agente (logs, prints, checkpoints, gastos)
+runs/
+# Segredos
+.env
+*.key

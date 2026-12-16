@@ -1,0 +1,25 @@
+diff --git a/src/platform/headless-main.c b/src/platform/headless-main.c
+index 61110b1..a6a9f28 100644
+--- a/src/platform/headless-main.c
++++ b/src/platform/headless-main.c
+@@ -23,6 +23,7 @@
+ #endif
+ 
+ #include <mgba/feature/commandline.h>
++#include <mgba-util/image.h>
+ #include <mgba-util/vector.h>
+ #include <mgba-util/vfs.h>
+ 
+@@ -115,6 +116,12 @@ int main(int argc, char * argv[]) {
+ 	}
+ 	core->init(core);
+ 	mCoreInitConfig(core, "headless");
++
++	/* ai-playing-pokemon: give the core a video buffer so screenshots work */
++	unsigned videoWidth, videoHeight;
++	core->baseVideoSize(core, &videoWidth, &videoHeight);
++	mColor* videoBuffer = calloc((size_t) videoWidth * videoHeight, BYTES_PER_PIXEL);
++	core->setVideoBuffer(core, videoBuffer, videoWidth);
+ 	mArgumentsApply(&args, NULL, 0, &core->config);
+ 
+ 	mCoreConfigSetDefaultValue(&core->config, "idleOptimization", "remove");

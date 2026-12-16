@@ -1,0 +1,305 @@
+"""O ciclo de cada turno: print -> RAM (só log) -> LLM -> log -> botões."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from . import ram as ramlib
+from .budget import SpendLedger, budget_stop_reason
+from .checkpoint import latest_checkpoint, load_checkpoint, save_checkpoint
+from .config import ROOT, resolve
+from .llm import LLMError, QuotaExhausted
+from .logger import RunLogger, append_index, now_iso
+from .memory import SUMMARY_SYSTEM, AgentState, Memory
+from .metrics import MetricsTracker
+from .tools import parse_calls
+
+MAX_CONSECUTIVE_ERRORS = 3
+
+
+def prompt_version(path: Path) -> str:
+    data = path.read_bytes()
+    return f"{path.stem}@{hashlib.sha1(data).hexdigest()[:8]}"
+
+
+def git_commit() -> str:
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def prepare_image(png_path: Path, scale: int) -> tuple[bytes, str]:
+    """Devolve (PNG ampliado para a LLM, hash da tela original)."""
+    with Image.open(png_path) as im:
+        rgb = im.convert("RGB")
+    digest = hashlib.sha1(rgb.tobytes()).hexdigest()[:16]
+    if scale and scale > 1:
+        rgb = rgb.resize((rgb.width * scale, rgb.height * scale), Image.NEAREST)
+    buf = io.BytesIO()
+    rgb.save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), digest
+
+
+class Agent:
+    def __init__(self, cfg: dict, emu, llm, run_dir: Path, say=print, resume: bool = False):
+        self.cfg = cfg
+        self.emu = emu
+        self.llm = llm
+        self.run_dir = Path(run_dir)
+        self.say = say
+        self.log = RunLogger(self.run_dir)
+        acfg = cfg["agent"]
+        self.prompt_path = resolve(cfg, acfg["prompt"])
+        self.system_prompt = self.prompt_path.read_text(encoding="utf-8")
+        runs_dir = resolve(cfg, cfg["run"]["runs_dir"])
+        self.runs_dir = runs_dir
+        is_mock = cfg["llm"]["provider"] == "mock"
+        self.ledger = SpendLedger(self.run_dir if is_mock else runs_dir)
+        self.stop_reason = ""
+        self._interrupted = False
+
+        state = AgentState()
+        if resume:
+            ck = latest_checkpoint(self.run_dir)
+            if not ck:
+                raise FileNotFoundError(f"nenhum checkpoint em {self.run_dir / 'checkpoints'}")
+            state = AgentState.from_dict(load_checkpoint(ck, emu))
+            self.log.event("retomada", state.turn, checkpoint=ck.name)
+            self.say(f"Retomando {self.run_dir.name} do turno {state.turn} ({ck.name}).")
+        else:
+            start = cfg["emulator"].get("start_savestate")
+            if start:
+                emu.load_state(resolve(cfg, start))
+            self._write_run_config()
+        self.state = state
+        self.memory = Memory(state, acfg["history_turns"], acfg["summary_every"],
+                             acfg["loop_repeat_threshold"], acfg["loop_window"])
+        self.metrics = MetricsTracker(state.metrics)
+        self._last_hash = state.screen_hashes[-1] if state.screen_hashes else None
+
+    # -- configuração gravada ---------------------------------------------
+    def _write_run_config(self) -> None:
+        snapshot = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
+        info = {
+            "created": now_iso(),
+            "model": self.cfg["llm"]["model"] if self.cfg["llm"]["provider"] != "mock" else "mock",
+            "provider": self.cfg["llm"]["provider"],
+            "prompt_version": prompt_version(self.prompt_path),
+            "commit": git_commit(),
+            "emulator": self.emu.info() if hasattr(self.emu, "info") else "",
+            "config": snapshot,
+        }
+        (self.run_dir / "config.json").write_text(json.dumps(info, ensure_ascii=False, indent=2),
+                                                  encoding="utf-8")
+
+    # -- execução -----------------------------------------------------------
+    def run(self) -> str:
+        old_handler = signal.getsignal(signal.SIGINT)
+
+        def on_sigint(signum, frame):
+            if self._interrupted:
+                raise KeyboardInterrupt
+            self._interrupted = True
+            self.say("Ctrl+C recebido: termino este turno, salvo o checkpoint e paro.")
+
+        try:
+            signal.signal(signal.SIGINT, on_sigint)
+        except ValueError:
+            old_handler = None  # fora da thread principal (testes)
+        try:
+            max_turns = int(self.cfg["budget"]["max_turns"])
+            while not self.stop_reason:
+                if self._interrupted:
+                    self.stop_reason = "interrompido pelo usuário"
+                    break
+                if self.state.turn >= max_turns:
+                    self.stop_reason = f"teto de turnos ({max_turns})"
+                    break
+                self.step()
+        except KeyboardInterrupt:
+            self.stop_reason = "interrompido pelo usuário"
+        except Exception as err:  # noqa: BLE001 - registra qualquer falha antes de sair
+            self.stop_reason = f"erro: {err}"
+            self.log.event("erro_fatal", self.state.turn, erro=repr(err))
+            raise
+        finally:
+            if old_handler is not None:
+                signal.signal(signal.SIGINT, old_handler)
+            self._finish()
+        return self.stop_reason
+
+    def step(self) -> None:
+        s = self.state
+        turn = s.turn + 1
+        ecfg, acfg, lcfg = self.cfg["emulator"], self.cfg["agent"], self.cfg["llm"]
+
+        # 1. Tela atual
+        if ecfg.get("settle_frames"):
+            self.emu.wait(int(ecfg["settle_frames"]))
+        frame_path = self.log.frame_path(turn, bool(self.cfg["run"]["save_frames"]))
+        self.emu.screenshot(frame_path)
+        image_png, screen_hash = prepare_image(frame_path, int(lcfg.get("image_scale", 2)))
+        if s.history:
+            s.history[-1]["screen_changed"] = screen_hash != self._last_hash
+        self._last_hash = screen_hash
+        repeats = self.memory.observe_screen(screen_hash)
+
+        # 2. RAM: só para logs e métricas
+        try:
+            ram = ramlib.read_state(self.emu)
+        except Exception as err:  # noqa: BLE001
+            ram = {"ready": False, "erro": str(err)}
+        events = self.metrics.update(turn, ram)
+        ts = now_iso()
+        for ev in events:
+            self.log.event(ev.pop("event"), turn, **ev)
+        milestone_now = any("marco" in ev for ev in events)
+
+        # 3. Teto de gasto antes de chamar a LLM
+        reason = budget_stop_reason(self.cfg, s.cost_usd, s.last_call_cost, self.ledger)
+        if reason:
+            self.stop_reason = reason
+            self.log.event("parada", s.turn, motivo=reason)
+            return
+
+        # 4. LLM
+        ram_text = ramlib.describe_for_prompt(ram) if acfg["mode"] == "assistido" else None
+        prompt = self.memory.render(turn, repeats, ram_text)
+        try:
+            result = self.llm.decide(self.system_prompt, prompt, image_png)
+            s.consecutive_errors = 0
+        except QuotaExhausted as err:
+            self.log.event("cota_esgotada", s.turn, erro=str(err))
+            if self.cfg["budget"].get("stop_on_quota", True):
+                self.stop_reason = f"cota do provedor esgotada ({err})"
+                return
+            time.sleep(60)
+            return
+        except LLMError as err:
+            s.consecutive_errors += 1
+            self.log.event("erro_llm", turn, erro=str(err), seguidos=s.consecutive_errors)
+            if s.consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                self.stop_reason = f"{MAX_CONSECUTIVE_ERRORS} erros seguidos da LLM: {err}"
+            return
+        self._account(result.cost_usd, result.tokens_in, result.tokens_out + result.tokens_thoughts)
+
+        # 5. Decisão validada
+        decision = parse_calls(result.calls, int(acfg["max_buttons_per_turn"]))
+        old_goal = s.goal
+        problems = self.memory.apply(decision)
+        executed = decision.buttons or ["WAIT"]
+        s.feedback = decision.errors + problems if result.calls else [
+            "a resposta não chamou nenhuma ferramenta; use press_buttons."]
+
+        # 6. Log ANTES de apertar
+        record = {
+            "turn": turn, "ts": ts, "latency_ms": result.latency_ms, "model": result.model,
+            "frame": frame_path.name if self.cfg["run"]["save_frames"] else None,
+            "screen_hash": screen_hash, "screen_repeats": repeats,
+            "reasoning": result.thoughts, "text": result.text,
+            "reason": decision.reason, "speech": decision.speech,
+            "tool_calls": decision.tool_calls, "executed": executed,
+            "goal": s.goal, "ram": ram,
+            "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
+            "tokens_thoughts": result.tokens_thoughts,
+            "cost_usd": round(result.cost_usd, 8), "cost_total_usd": round(s.cost_usd, 6),
+            "finish_reason": result.finish_reason,
+            "error": "; ".join(s.feedback) or None,
+        }
+        self.log.turn(record)
+        if decision.speech:
+            self.say(f"[t{turn}] \"{decision.speech}\"")
+
+        # 7. Botões
+        if decision.buttons:
+            self.emu.press(decision.buttons)
+        else:
+            self.emu.wait(int(ecfg["hold_frames"]) + int(ecfg["wait_frames"]))
+
+        entry = {"turn": turn, "buttons": executed, "reason": decision.reason or result.text[:200]}
+        if s.goal != old_goal:
+            entry["goal_changed"] = s.goal
+        self.memory.record(entry)
+        s.turn = turn
+        s.metrics = self.metrics.to_dict()
+        self.log.metrics(self.metrics.row(turn, ts, ram, s.cost_usd))
+
+        snapshot_every = int(self.cfg["run"]["notes_snapshot_every"])
+        self.log.notes(self.memory.notes_markdown(), turn,
+                       snapshot=bool(snapshot_every) and turn % snapshot_every == 0)
+
+        # 8. Resumo periódico
+        if self.memory.summary_due():
+            self._summarize(turn)
+
+        # 9. Checkpoint
+        every = int(self.cfg["run"]["checkpoint_every"])
+        if milestone_now or (every and turn % every == 0):
+            self._checkpoint("marco" if milestone_now else "periódico")
+        if turn % 10 == 0 or milestone_now:
+            best = self.metrics.best_milestone() or "-"
+            self.say(f"turno {turn} | US$ {s.cost_usd:.4f} | mapas {len(self.metrics.maps)} | marco: {best}")
+
+    def _account(self, cost: float, tin: int, tout: int) -> None:
+        s = self.state
+        s.cost_usd += cost
+        s.tokens_in += tin
+        s.tokens_out += tout
+        s.llm_calls += 1
+        s.last_call_cost = max(s.last_call_cost * 0.8, cost)
+        self.ledger.add(cost)
+
+    def _summarize(self, turn: int) -> None:
+        reason = budget_stop_reason(self.cfg, self.state.cost_usd, self.state.last_call_cost, self.ledger)
+        if reason:
+            return
+        try:
+            res = self.llm.summarize(SUMMARY_SYSTEM, self.memory.summary_request())
+        except LLMError as err:
+            self.log.event("erro_resumo", turn, erro=str(err))
+            return
+        self._account(res.cost_usd, res.tokens_in, res.tokens_out + res.tokens_thoughts)
+        if res.text:
+            self.memory.apply_summary(res.text)
+            self.log.summary(turn, res.text, res.cost_usd)
+
+    def _checkpoint(self, reason: str) -> None:
+        s = self.state
+        s.metrics = self.metrics.to_dict()
+        ck = save_checkpoint(self.run_dir, self.emu, s.to_dict(), s.turn, reason)
+        self.log.event("checkpoint", s.turn, dir=ck.name, motivo=reason)
+
+    def _finish(self) -> None:
+        s = self.state
+        reason = self.stop_reason or "fim"
+        try:
+            if s.turn > 0:
+                self._checkpoint("fim")
+        except Exception as err:  # noqa: BLE001
+            self.log.event("erro_checkpoint", s.turn, erro=repr(err))
+        self.log.event("fim", s.turn, motivo=reason, custo_usd=round(s.cost_usd, 6))
+        info = {}
+        cfg_path = self.run_dir / "config.json"
+        if cfg_path.exists():
+            info = json.loads(cfg_path.read_text(encoding="utf-8"))
+        append_index(self.runs_dir, {
+            "run_id": self.run_dir.name, "started": info.get("created", ""), "ended": now_iso(),
+            "model": info.get("model", ""), "prompt": info.get("prompt_version", ""),
+            "mode": self.cfg["agent"]["mode"], "turns": s.turn, "cost_usd": round(s.cost_usd, 6),
+            "best_milestone": self.metrics.best_milestone(), "badges": self.metrics.last_badges,
+            "stop_reason": reason,
+        })
+        self.log.close()
+        self.say(f"Parei no turno {s.turn}: {reason}. Gasto: US$ {s.cost_usd:.4f}. "
+                 f"Logs em {self.run_dir}")
