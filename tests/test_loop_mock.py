@@ -1,6 +1,8 @@
 import csv
 import json
 
+from PIL import Image
+
 from agent.config import load_config
 from agent.llm import MockLLM, QuotaExhausted
 from agent.logger import new_run_dir
@@ -127,3 +129,72 @@ def test_motion_warning_when_screen_does_not_change(tmp_path):
     assert any("não mudaram a tela" in p and "o que já tentei" in p for p in prompts[4:])
     turns = [json.loads(line) for line in (run_dir / "turns.jsonl").read_text().splitlines()]
     assert any(t.get("motion_warning") for t in turns)
+
+
+class TalkEmulator(MockEmulator):
+    """Emulador falso com uma conversa de 3 falas que recomeça com um A a mais."""
+
+    LINES = 3
+
+    def __init__(self):
+        super().__init__()
+        self.line = 0  # 0 = sem caixa; 1..LINES = fala aberta
+        self.opened = 0
+
+    def press(self, buttons, hold_frames=None, wait_frames=None) -> int:
+        for b in buttons:
+            if b == "A":
+                if self.line == 0:
+                    self.opened += 1
+                self.line = 0 if self.line == self.LINES else self.line + 1
+            self.frame += 32
+        return self.frame
+
+    def screenshot(self, path):
+        from PIL import ImageDraw
+        path = super().screenshot(path)
+        if self.line:
+            img = Image.open(path).convert("RGB")
+            d = ImageDraw.Draw(img)
+            d.rectangle([2, 112, 237, 157], fill=(255, 255, 255))
+            d.text((10, 120), f"fala {self.line}", fill=(200, 40, 40))
+            img.save(path)
+        return path
+
+
+class FiveA(MockLLM):
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.prompts = []
+
+    def decide(self, system, text, image_png):
+        self.prompts.append(text)
+        self.calls += 1
+        return self._result([{"name": "press_buttons", "args": {"buttons": ["A"] * 5, "reason": "falar"}}],
+                            text, image_png)
+
+
+def test_presses_stop_when_text_box_closes(tmp_path):
+    cfg = make_cfg(tmp_path, max_turns=2)
+    run_dir = new_run_dir(tmp_path / "runs", "mock")
+    emu = TalkEmulator()
+    emu.line = 1  # começa no meio da conversa, como nas rodadas 16 e 17
+    llm = FiveA(cfg)
+    run_agent(cfg, run_dir, llm=llm, emu=emu)
+    # 1ª jogada: fala 1 -> 2 -> 3 -> fecha; parou ali, sem reabrir
+    events = [json.loads(l) for l in (run_dir / "events.jsonl").read_text().splitlines()]
+    cut = [e for e in events if e["event"] == "teclas_cortadas"]
+    assert cut[0]["turn"] == 1 and cut[0]["apertadas"] == ["A"] * 3 and cut[0]["puladas"] == ["A"] * 2
+    assert "a caixa de texto fechou depois de [A A A]" in llm.prompts[1]
+    assert "[A A A] falar" in llm.prompts[1]
+
+
+def test_presses_not_cut_when_disabled(tmp_path):
+    cfg = make_cfg(tmp_path, max_turns=1)
+    cfg["agent"]["text_box_min"] = 0
+    run_dir = new_run_dir(tmp_path / "runs", "mock")
+    emu = TalkEmulator()
+    emu.line = 1
+    run_agent(cfg, run_dir, llm=FiveA(cfg), emu=emu)
+    # o 3º A fechou a conversa, o 4º reabriu e o 5º já foi para a 2ª fala
+    assert emu.opened == 1 and emu.line == 2

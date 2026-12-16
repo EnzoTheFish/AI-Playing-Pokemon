@@ -48,3 +48,26 @@ def test_circling_warning_and_render():
     m = Memory(AgentState())
     text = m.render(13, stuck_count=1, motion_warning=w)
     assert "## Avisos" in text and "círculo" in text
+
+
+def with_text_box(img: Image.Image) -> Image.Image:
+    img = img.copy()
+    d = ImageDraw.Draw(img)
+    d.rectangle([2, 112, 237, 157], fill=(255, 255, 255), outline=(80, 120, 200))
+    d.text((10, 120), "MOM: ...Right. All boys leave", fill=(200, 40, 40))
+    return img
+
+
+def test_text_box_detected_only_with_box(tmp_path):
+    plain, boxed = tmp_path / "p.png", tmp_path / "b.png"
+    frame(0).save(plain)
+    with_text_box(frame(0)).save(boxed)
+    assert screen.text_box_fraction(plain) < 0.1
+    assert screen.text_box_fraction(boxed) > 0.6
+    assert screen.text_box_open(boxed, 0.35) and not screen.text_box_open(plain, 0.35)
+    assert not screen.text_box_open(boxed, 0)  # 0 desliga
+
+
+def test_describe_cut_names_pressed_and_skipped():
+    msg = screen.describe_cut(["A", "A"], ["A", "A", "A"])
+    assert "[A A]" in msg and "[A A A]" in msg and "mesma conversa" in msg
