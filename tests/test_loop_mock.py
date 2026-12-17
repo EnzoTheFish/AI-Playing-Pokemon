@@ -198,3 +198,13 @@ def test_presses_not_cut_when_disabled(tmp_path):
     run_agent(cfg, run_dir, llm=FiveA(cfg), emu=emu)
     # o 3º A fechou a conversa, o 4º reabriu e o 5º já foi para a 2ª fala
     assert emu.opened == 1 and emu.line == 2
+
+
+def test_grid_note_reaches_prompt_only_when_on(tmp_path):
+    for grid in (True, False):
+        cfg = make_cfg(tmp_path / f"g{grid}", max_turns=1)
+        cfg["agent"]["grid"] = grid
+        run_dir = new_run_dir(tmp_path / f"g{grid}" / "runs", "mock")
+        llm = FiveA(cfg)
+        run_agent(cfg, run_dir, llm=llm)
+        assert ("cada quadrado é um passo" in llm.prompts[0]) is grid

@@ -41,13 +41,19 @@ def git_commit() -> str:
         return ""
 
 
-def prepare_image(png_path: Path, scale: int) -> tuple[bytes, str]:
-    """Devolve (PNG ampliado para a LLM, hash da tela original)."""
+def prepare_image(png_path: Path, scale: int, grid: bool = False) -> tuple[bytes, str]:
+    """Devolve (PNG ampliado para a LLM, hash da tela original).
+
+    Com grid, a imagem da LLM ganha a grade de quadrados; o print salvo e o vídeo
+    continuam sem ela.
+    """
     with Image.open(png_path) as im:
         rgb = im.convert("RGB")
     digest = hashlib.sha1(rgb.tobytes()).hexdigest()[:16]
     if scale and scale > 1:
         rgb = rgb.resize((rgb.width * scale, rgb.height * scale), Image.NEAREST)
+    if grid:
+        rgb = screenlib.draw_grid(rgb, scale or 1)
     buf = io.BytesIO()
     rgb.save(buf, format="PNG", optimize=True)
     return buf.getvalue(), digest
@@ -218,7 +224,8 @@ class Agent:
         frame_path = self.log.frame_path(turn, bool(self.cfg["run"]["save_frames"]))
         self.emu.screenshot(frame_path)
         self._settle_text(frame_path)
-        image_png, screen_hash = prepare_image(frame_path, int(lcfg.get("image_scale", 2)))
+        image_png, screen_hash = prepare_image(frame_path, int(lcfg.get("image_scale", 2)),
+                                               bool(acfg.get("grid")))
         change = self._observe_motion(frame_path, screen_hash)
         self._last_hash = screen_hash
         repeats = self.memory.observe_screen(screen_hash)
@@ -245,7 +252,8 @@ class Agent:
 
         # 4. LLM
         ram_text = ramlib.describe_for_prompt(ram) if acfg["mode"] == "assistido" else None
-        prompt = self.memory.render(turn, repeats, ram_text, motion, self._cut_note)
+        prompt = self.memory.render(turn, repeats, ram_text, motion, self._cut_note,
+                                    screenlib.GRID_NOTE if acfg.get("grid") else None)
         try:
             result = self.llm.decide(self.system_prompt, prompt, image_png)
             s.consecutive_errors = 0

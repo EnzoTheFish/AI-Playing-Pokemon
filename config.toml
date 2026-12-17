@@ -61,6 +61,7 @@ circle_max_screens = 3         # ...e avisa se só houve até N telas diferentes
 # print espera o texto terminar de aparecer.
 text_box_min = 0.35            # fração quase branca na faixa de baixo para contar como caixa (0 = desliga)
 text_settle_max_frames = 120   # espera no máximo isso pelo texto terminar (0 = não espera)
+grid = true                    # grade de quadrados (1 passo cada) na imagem que o agente vê; o vídeo fica sem
 
 [run]
 runs_dir = "runs"
