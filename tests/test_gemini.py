@@ -99,3 +99,31 @@ def test_missing_key(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     with pytest.raises(LLMError):
         GeminiClient(cfg())
+
+
+def test_price_comes_from_model_table():
+    from agent.llm import model_prices
+    c = load_config(overrides={"llm": {"model": "gemini-3.8-flash"}})
+    assert model_prices(c["llm"]) == (0.75, 3.75)
+    # Preço avulso antigo não vale para um modelo que está na tabela.
+    c["llm"].update({"price_input_per_m": 0.25, "price_output_per_m": 1.5})
+    assert model_prices(c["llm"]) == (0.75, 3.75)
+    client = GeminiClient(c, api_key="k", transport=FakeTransport([(200, OK_BODY)]), sleep=lambda s: None)
+    res = client.decide("sys", "oi", None)
+    assert res.cost_usd == pytest.approx((1000 * 0.75 + 300 * 3.75) / 1e6)
+
+
+def test_model_without_price_does_not_run():
+    c = load_config(overrides={"llm": {"model": "gemini-sem-preco"}})
+    with pytest.raises(LLMError, match="não tem preço"):
+        GeminiClient(c, api_key="k")
+
+
+def test_overloaded_model_waits_longer():
+    err = {"error": {"code": 503, "message": "This model is currently experiencing high demand."}}
+    slept = []
+    t = FakeTransport([(503, err), (503, err), (200, OK_BODY)])
+    client = GeminiClient(cfg(), api_key="k", transport=t, sleep=slept.append)
+    res = client.decide("s", "t", None)
+    assert res.calls
+    assert 10 <= slept[0] < 11 and 20 <= slept[1] < 21

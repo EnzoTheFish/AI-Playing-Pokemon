@@ -84,12 +84,17 @@ O `.env` é ignorado pelo Git. Nunca coloque a chave no `config.toml` nem em com
 O padrão é `gemini-3.1-flash-lite` (US$ 0,25 por milhão de tokens de entrada e US$ 1,50
 de saída, segundo a página de preços em dezembro de 2026). Antes de rodar, confira o
 nome e o preço em https://ai.google.dev/gemini-api/docs/models e
-https://ai.google.dev/gemini-api/docs/pricing, e atualize `model`, `price_input_per_m` e
-`price_output_per_m` se mudaram. Também dá para trocar só numa execução:
+https://ai.google.dev/gemini-api/docs/pricing, e atualize `model` e a tabela
+`[llm.prices]` se mudaram. A tabela tem o preço de cada modelo, e o gasto e o teto de gasto
+usam o preço do modelo que está rodando; um modelo que não está nela não roda. Também dá
+para trocar só numa execução, inclusive ao retomar (no GitHub, o campo "modelo"):
 
 ```
 python main.py --model NOME-DO-MODELO
+python main.py --resume runs/PASTA --model NOME-DO-MODELO --more-cost 0.10
 ```
+
+Ao retomar com outro modelo, o `config.json` da execução guarda a troca em `models`.
 
 Estimativa grosseira: um turno usa alguns milhares de tokens de entrada (a imagem de
 480x320 mais o texto), então 1000 turnos devem custar perto de US$ 1 a 2 no Flash-Lite.
@@ -321,7 +326,7 @@ python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 | emulator | `move_hold_frames` | quanto tempo as setas ficam apertadas (13: cada seta vira e anda um quadrado) |
 | emulator | `start_savestate` | começar de um savestate seu |
 | llm | `model` | nome do modelo do Gemini |
-| llm | `price_input_per_m`, `price_output_per_m` | preço por milhão de tokens, usado no cálculo do gasto |
+| llm | `[llm.prices]` | preço por milhão de tokens `[entrada, saída]` de cada modelo, usado no gasto e no teto |
 | llm | `thinking_level` | raciocínio do modelo (`""` desliga) |
 | llm | `max_requests_per_minute` | limite de pedidos por minuto |
 | budget | `max_turns` | teto de turnos da execução |

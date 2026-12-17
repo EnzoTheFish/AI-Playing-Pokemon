@@ -25,16 +25,24 @@ provider = "gemini"            # "gemini" ou "mock"
 # Modelo barato da família Flash-Lite. Confira o nome atual em
 # https://ai.google.dev/gemini-api/docs/models antes de rodar.
 model = "gemini-3.1-flash-lite"
-# Preço em US$ por 1 milhão de tokens (confira na página de preços).
-price_input_per_m = 0.25
-price_output_per_m = 1.50
 thinking_level = "low"         # "" desliga; valores: minimal, low, medium, high
 include_thoughts = true        # grava o resumo do raciocínio no log
 temperature = 1.0
 max_output_tokens = 1024
-timeout_s = 60
+timeout_s = 120                # modelos maiores podem levar mais de 1 minuto
 max_requests_per_minute = 10   # respeite o limite do seu plano no AI Studio
 image_scale = 2                # 240x160 -> 480x320
+
+# Preço em US$ por 1 milhão de tokens, [entrada, saída], de cada modelo.
+# O gasto e o teto de gasto usam o preço do modelo que está rodando, então um
+# modelo fora desta tabela não roda. Confira em https://ai.google.dev/gemini-api/docs/pricing
+# (o 3.8 Flash e o 3.6 Flash passam a US$ 1,50 e 7,50 em 1º de janeiro de 2027).
+[llm.prices]
+"gemini-3.1-flash-lite" = [0.25, 1.50]
+"gemini-3.5-flash-lite" = [0.30, 2.50]
+"gemini-3.6-flash" = [0.75, 3.75]
+"gemini-3.8-flash" = [0.75, 3.75]
+"gemini-3.1-pro-preview" = [2.00, 12.00]
 
 [budget]
 max_turns = 200                # teto de turnos por execução

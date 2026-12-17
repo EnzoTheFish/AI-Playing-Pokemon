@@ -64,6 +64,25 @@ class RateLimiter:
         self._last = self.clock()
 
 
+def model_prices(lc: dict) -> tuple[float, float]:
+    """Preço (entrada, saída) por milhão de tokens do modelo configurado.
+
+    A tabela [llm.prices] manda; price_input_per_m/price_output_per_m só valem para um
+    modelo que não está nela. Sem preço nenhum, não roda: o teto de gasto depende disso.
+    """
+    model = lc.get("model", "")
+    table = lc.get("prices") or {}
+    if model in table:
+        pin, pout = table[model]
+        return float(pin), float(pout)
+    if "price_input_per_m" in lc and "price_output_per_m" in lc:
+        return float(lc["price_input_per_m"]), float(lc["price_output_per_m"])
+    raise LLMError(
+        f"O modelo {model!r} não tem preço em [llm.prices] no config.toml. Adicione o preço "
+        "(entrada e saída por 1 milhão de tokens) antes de rodar, para o teto de gasto valer."
+    )
+
+
 def cost_of(tokens_in: int, tokens_out: int, price_in_per_m: float, price_out_per_m: float) -> float:
     return tokens_in * price_in_per_m / 1e6 + tokens_out * price_out_per_m / 1e6
 
@@ -81,8 +100,7 @@ class GeminiClient:
     def __init__(self, cfg: dict, api_key: str | None = None, transport=None, sleep=time.sleep):
         lc = cfg["llm"]
         self.model = lc["model"]
-        self.price_in = float(lc["price_input_per_m"])
-        self.price_out = float(lc["price_output_per_m"])
+        self.price_in, self.price_out = model_prices(lc)
         self.temperature = float(lc.get("temperature", 1.0))
         self.max_output_tokens = int(lc.get("max_output_tokens", 1024))
         self.thinking_level = lc.get("thinking_level") or ""
@@ -161,7 +179,13 @@ class GeminiClient:
                 if status == 429:
                     raise QuotaExhausted(f"limite de uso do Gemini atingido: {message}")
                 raise LLMError(f"Gemini respondeu HTTP {status}: {message}")
-            delay = retry_after if retry_after is not None else min(60.0, 2.0 ** attempt + random.random())
+            if retry_after is not None:
+                delay = retry_after
+            elif status == 503:
+                # Modelo sobrecarregado ("high demand"): costuma passar em minutos, então espera mais.
+                delay = min(120.0, 10.0 * 2.0 ** attempt + random.random())
+            else:
+                delay = min(60.0, 2.0 ** attempt + random.random())
             self.sleep(delay)
             attempt += 1
 

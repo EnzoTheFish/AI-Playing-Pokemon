@@ -48,7 +48,8 @@ def main(argv=None) -> int:
         load_dotenv()
         cfg = load_config()
         cfg["llm"].update({k: v for k, v in (run.config.get("config", {}).get("llm") or {}).items()
-                           if k in ("provider", "model", "price_input_per_m", "price_output_per_m")})
+                           if k in ("provider", "model")})
+        cfg["llm"]["model"] = run.model if run.model not in ("?", "mock") else cfg["llm"]["model"]
         try:
             llm = make_llm(cfg)
             ledger = SpendLedger(resolve(cfg, cfg["run"]["runs_dir"]))

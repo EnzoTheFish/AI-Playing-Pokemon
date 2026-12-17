@@ -27,8 +27,14 @@ DEFAULTS: dict = {
     "llm": {
         "provider": "gemini",
         "model": "gemini-3.1-flash-lite",
-        "price_input_per_m": 0.25,
-        "price_output_per_m": 1.50,
+        # Preço em US$ por 1 milhão de tokens (entrada, saída), por modelo.
+        "prices": {
+            "gemini-3.1-flash-lite": [0.25, 1.50],
+            "gemini-3.5-flash-lite": [0.30, 2.50],
+            "gemini-3.6-flash": [0.75, 3.75],
+            "gemini-3.8-flash": [0.75, 3.75],
+            "gemini-3.1-pro-preview": [2.00, 12.00],
+        },
         "thinking_level": "low",
         "include_thoughts": True,
         "temperature": 1.0,

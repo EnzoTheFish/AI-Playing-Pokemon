@@ -85,6 +85,7 @@ class Agent:
                 raise FileNotFoundError(f"nenhum checkpoint em {self.run_dir / 'checkpoints'}")
             state = AgentState.from_dict(load_checkpoint(ck, emu))
             self.log.event("retomada", state.turn, checkpoint=ck.name)
+            self._note_model_change(state.turn)
             self.say(f"Retomando {self.run_dir.name} do turno {state.turn} ({ck.name}).")
         else:
             start = cfg["emulator"].get("start_savestate")
@@ -156,6 +157,24 @@ class Agent:
             return None
 
     # -- configuração gravada ---------------------------------------------
+    def _note_model_change(self, turn: int) -> None:
+        """Ao retomar com outro modelo, grava o novo no config.json da execução."""
+        cfg_path = self.run_dir / "config.json"
+        if self.cfg["llm"]["provider"] == "mock" or not cfg_path.exists():
+            return
+        info = json.loads(cfg_path.read_text(encoding="utf-8"))
+        new = self.cfg["llm"]["model"]
+        old = info.get("model", "")
+        if new == old:
+            return
+        history = info.setdefault("models", [{"from_turn": 1, "model": old}])
+        history.append({"from_turn": turn + 1, "model": new})
+        info["model"] = new
+        info.setdefault("config", {}).setdefault("llm", {})["model"] = new
+        cfg_path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.log.event("modelo_trocado", turn, antes=old, depois=new)
+        self.say(f"Modelo trocado: {old} -> {new} a partir do turno {turn + 1}.")
+
     def _write_run_config(self) -> None:
         snapshot = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
         info = {
