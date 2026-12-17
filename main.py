@@ -64,6 +64,24 @@ def build_overrides(args) -> dict:
     return o
 
 
+def resume_config(args, resume_dir: Path) -> dict:
+    """Config de uma execução retomada: o que a define vem dela, o resto do config atual."""
+    from agent.config import deep_merge
+    saved = json.loads((resume_dir / "config.json").read_text(encoding="utf-8"))["config"]
+    cfg = load_config(args.config)
+    prices = cfg["llm"].get("prices", {})
+    # Mantém o que define a execução (modelo, prompt, modo); o resto vem do config atual.
+    for section in ("llm", "agent"):
+        cfg[section].update(saved.get(section, {}))
+    # Preço vem sempre do config atual: a tabela pode ter mudado, e o modelo também.
+    for key in ("price_input_per_m", "price_output_per_m"):
+        cfg["llm"].pop(key, None)
+    cfg["llm"]["prices"] = prices
+    if saved.get("emulator", {}).get("mode") == "mock":
+        cfg["emulator"]["mode"] = "mock"  # o savestate falso só funciona no emulador falso
+    return deep_merge(cfg, build_overrides(args))
+
+
 def smoke(cfg: dict) -> int:
     """Fase 2: anda 10 passos, tira um print, salva e carrega um savestate."""
     from agent import ram
@@ -97,18 +115,7 @@ def main(argv=None) -> int:
     load_dotenv()
 
     resume_dir = Path(args.resume).resolve() if args.resume else None
-    if resume_dir:
-        saved = json.loads((resume_dir / "config.json").read_text(encoding="utf-8"))["config"]
-        cfg = load_config(args.config)
-        # Mantém o que define a execução (modelo, prompt, modo); o resto vem do config atual.
-        for section in ("llm", "agent"):
-            cfg[section].update(saved.get(section, {}))
-        if saved.get("emulator", {}).get("mode") == "mock":
-            cfg["emulator"]["mode"] = "mock"  # o savestate falso só funciona no emulador falso
-        from agent.config import deep_merge
-        cfg = deep_merge(cfg, build_overrides(args))
-    else:
-        cfg = load_config(args.config, build_overrides(args))
+    cfg = resume_config(args, resume_dir) if resume_dir else load_config(args.config, build_overrides(args))
 
     if args.smoke:
         return smoke(cfg)

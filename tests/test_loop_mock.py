@@ -208,3 +208,21 @@ def test_grid_note_reaches_prompt_only_when_on(tmp_path):
         llm = FiveA(cfg)
         run_agent(cfg, run_dir, llm=llm)
         assert ("cada quadrado é um passo" in llm.prompts[0]) is grid
+
+
+def test_resume_with_other_model_records_it(tmp_path):
+    import copy
+    cfg = make_cfg(tmp_path, max_turns=10)
+    cfg["llm"].update({"provider": "gemini", "model": "gemini-3.1-flash-lite"})
+    run_dir = new_run_dir(tmp_path / "runs", "gemini-3.1-flash-lite")
+    emu = MockEmulator()
+    run_agent(cfg, run_dir, llm=MockLLM(cfg), emu=emu)
+    cfg2 = copy.deepcopy(cfg)
+    cfg2["llm"]["model"] = "gemini-3.8-flash"
+    cfg2["budget"]["max_turns"] = 15
+    run_agent(cfg2, run_dir, llm=MockLLM(cfg2), emu=emu, resume=True)
+    info = json.loads((run_dir / "config.json").read_text())
+    assert info["model"] == "gemini-3.8-flash"
+    assert info["config"]["llm"]["model"] == "gemini-3.8-flash"
+    assert info["models"] == [{"from_turn": 1, "model": "gemini-3.1-flash-lite"},
+                              {"from_turn": 11, "model": "gemini-3.8-flash"}]

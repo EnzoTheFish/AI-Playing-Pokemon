@@ -27,3 +27,22 @@ def test_buttons_as_string_and_unknown_tool():
                      {"name": "hack", "args": {}}])
     assert d.buttons == ["UP", "UP", "LEFT"]
     assert any("desconhecida" in e for e in d.errors)
+
+
+def test_resume_with_new_model_uses_its_price(tmp_path):
+    import json as _json
+
+    import main as cli
+    from agent.llm import model_prices
+    run = tmp_path / "run"
+    run.mkdir()
+    old = {"llm": {"provider": "gemini", "model": "gemini-3.1-flash-lite",
+                   "price_input_per_m": 0.25, "price_output_per_m": 1.5,
+                   "prices": {"gemini-3.8-flash": [0.01, 0.01]}}}
+    (run / "config.json").write_text(_json.dumps({"config": old}))
+    cfg = cli.resume_config(cli.parse_args(["--resume", str(run), "--model", "gemini-3.8-flash"]), run)
+    assert cfg["llm"]["model"] == "gemini-3.8-flash"
+    assert model_prices(cfg["llm"]) == (0.75, 3.75)
+    same = cli.resume_config(cli.parse_args(["--resume", str(run)]), run)
+    assert same["llm"]["model"] == "gemini-3.1-flash-lite"
+    assert model_prices(same["llm"]) == (0.25, 1.5)
