@@ -73,3 +73,31 @@ def motion_warning(history: list[dict], still_turns: int, circling: tuple[int, i
             "Tente algo diferente do que já fez e anote com update_notes, numa seção "
             "\"o que já tentei\", o que não deu certo aqui.")
     return None
+
+
+# Caixa de texto: no FireRed as falas e placas aparecem numa caixa quase branca na
+# parte de baixo da tela. Medido nas rodadas 16 e 17: com a caixa aberta, 58% a 72%
+# dessa faixa é quase branca; no mapa de Pallet Town e da casa, menos de 7%.
+TEXT_BAND = (4, 112, 236, 158)   # x0, y0, x1, y1 na tela de 240x160
+TEXT_WHITE = 235                 # R, G e B acima disso = "quase branco"
+
+
+def text_box_fraction(png_path: Path) -> float:
+    """Fração (0 a 1) da faixa de baixo da tela que é quase branca."""
+    with Image.open(png_path) as im:
+        band = im.convert("RGB").resize(THUMB_SIZE, Image.BOX).crop(TEXT_BAND)
+    r, g, b = (ch.point(lambda v: 255 if v > TEXT_WHITE else 0) for ch in band.split())
+    white = ImageChops.multiply(ImageChops.multiply(r, g), b)
+    return white.histogram()[255] / (band.size[0] * band.size[1])
+
+
+def text_box_open(png_path: Path, min_fraction: float) -> bool:
+    return min_fraction > 0 and text_box_fraction(png_path) >= min_fraction
+
+
+def describe_cut(done: list[str], skipped: list[str]) -> str:
+    """Texto para o agente quando paramos as teclas porque a conversa fechou."""
+    return (f"Na sua última jogada a caixa de texto fechou depois de [{' '.join(done)}]. "
+            f"Não apertei o resto [{' '.join(skipped)}], porque um A a mais de frente para alguém "
+            "começa a mesma conversa de novo. Se a fala que você vê se repete do começo, "
+            "a conversa já acabou: siga em frente.")

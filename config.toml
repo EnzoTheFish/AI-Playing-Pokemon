@@ -56,6 +56,11 @@ change_threshold = 0.005       # menos que 0,5% dos pixels mudou = "quase igual"
 still_turns = 3                # N jogadas seguidas sem mudar a tela -> aviso (0 = desliga)
 circle_window = 12             # olha as últimas N jogadas...
 circle_max_screens = 3         # ...e avisa se só houve até N telas diferentes (0 = desliga)
+# Caixa de texto (pela tela): se ela fecha no meio das teclas, as que sobram não são
+# apertadas, para um A a mais não reabrir a mesma conversa. Com a caixa aberta, o
+# print espera o texto terminar de aparecer.
+text_box_min = 0.35            # fração quase branca na faixa de baixo para contar como caixa (0 = desliga)
+text_settle_max_frames = 120   # espera no máximo isso pelo texto terminar (0 = não espera)
 
 [run]
 runs_dir = "runs"

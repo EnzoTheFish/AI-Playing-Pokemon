@@ -24,6 +24,7 @@ from .metrics import MetricsTracker
 from .tools import parse_calls
 
 MAX_CONSECUTIVE_ERRORS = 3
+TEXT_SETTLE_STEP = 8  # frames entre um print e outro enquanto o texto aparece
 
 
 def prompt_version(path: Path) -> str:
@@ -57,6 +58,7 @@ class Agent:
         self.cfg = cfg
         self.emu = emu
         self.llm = llm
+        self._cut_note: str | None = None
         self.run_dir = Path(run_dir)
         self.say = say
         self.log = RunLogger(self.run_dir)
@@ -215,6 +217,7 @@ class Agent:
             self.emu.wait(int(ecfg["settle_frames"]))
         frame_path = self.log.frame_path(turn, bool(self.cfg["run"]["save_frames"]))
         self.emu.screenshot(frame_path)
+        self._settle_text(frame_path)
         image_png, screen_hash = prepare_image(frame_path, int(lcfg.get("image_scale", 2)))
         change = self._observe_motion(frame_path, screen_hash)
         self._last_hash = screen_hash
@@ -242,7 +245,7 @@ class Agent:
 
         # 4. LLM
         ram_text = ramlib.describe_for_prompt(ram) if acfg["mode"] == "assistido" else None
-        prompt = self.memory.render(turn, repeats, ram_text, motion)
+        prompt = self.memory.render(turn, repeats, ram_text, motion, self._cut_note)
         try:
             result = self.llm.decide(self.system_prompt, prompt, image_png)
             s.consecutive_errors = 0
@@ -291,12 +294,20 @@ class Agent:
             self.say(f"[t{turn}] \"{decision.speech}\"")
 
         # 7. Botões
+        self._cut_note = None
         if decision.buttons:
-            self.emu.press(decision.buttons)
+            done, skipped = self._press(decision.buttons, frame_path)
+            if skipped:
+                executed = done
+                self._cut_note = screenlib.describe_cut(done, skipped)
+                self.log.event("teclas_cortadas", turn, apertadas=done, puladas=skipped,
+                               motivo="a caixa de texto fechou")
         else:
             self.emu.wait(int(ecfg["hold_frames"]) + int(ecfg["wait_frames"]))
 
         entry = {"turn": turn, "buttons": executed, "reason": decision.reason or result.text[:200]}
+        if self._cut_note:
+            entry["cut"] = skipped
         if s.goal != old_goal:
             entry["goal_changed"] = s.goal
         self.memory.record(entry)
@@ -319,6 +330,58 @@ class Agent:
         if turn % 10 == 0 or milestone_now:
             best = self.metrics.best_milestone() or "-"
             self.say(f"turno {turn} | US$ {s.cost_usd:.4f} | mapas {len(self.metrics.maps)} | marco: {best}")
+
+    def _text_box_min(self) -> float:
+        return float(self.cfg["agent"].get("text_box_min", 0) or 0)
+
+    def _settle_text(self, frame_path: Path) -> None:
+        """Com uma caixa de texto aberta, espera o texto terminar de aparecer.
+
+        As letras surgem aos poucos; num print no meio da frase o agente acha que
+        a fala "está cortada" e continua apertando A. Enquanto o texto aparece,
+        a parte branca da caixa diminui; quando ela para de mudar, a frase acabou
+        (a setinha que pisca só sobe e desce e não muda essa conta).
+        """
+        max_frames = int(self.cfg["agent"].get("text_settle_max_frames", 0) or 0)
+        if max_frames <= 0 or not screenlib.text_box_open(frame_path, self._text_box_min()):
+            return
+        before = screenlib.text_box_fraction(frame_path)
+        waited = 0
+        while waited < max_frames:
+            self.emu.wait(TEXT_SETTLE_STEP)
+            waited += TEXT_SETTLE_STEP
+            self.emu.screenshot(frame_path)
+            now = screenlib.text_box_fraction(frame_path)
+            if abs(now - before) < 1e-6:
+                return
+            before = now
+
+    def _press(self, buttons: list[str], frame_path: Path) -> tuple[list[str], list[str]]:
+        """Aperta as teclas. Se uma caixa de texto fecha no meio, para ali.
+
+        Devolve (apertadas, puladas). Um A a mais de frente para alguém começa a
+        mesma conversa de novo, e como o agente só vê o print do fim da jogada,
+        ele nunca percebe que a conversa terminou (rodadas 16 e 17).
+        """
+        min_box = self._text_box_min()
+        if min_box <= 0 or len(buttons) < 2:
+            self.emu.press(buttons)
+            return list(buttons), []
+        box_open = screenlib.text_box_open(frame_path, min_box)
+        probe = self.run_dir / "tecla.png"
+        try:
+            for i, b in enumerate(buttons):
+                self.emu.press([b])
+                if b not in ("A", "B") or i == len(buttons) - 1:
+                    continue
+                self.emu.screenshot(probe)
+                now_open = screenlib.text_box_open(probe, min_box)
+                if box_open and not now_open:
+                    return list(buttons[:i + 1]), list(buttons[i + 1:])
+                box_open = now_open
+        finally:
+            probe.unlink(missing_ok=True)
+        return list(buttons), []
 
     def _account(self, cost: float, tin: int, tout: int) -> None:
         s = self.state

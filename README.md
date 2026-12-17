@@ -335,6 +335,8 @@ python main.py --max-minutes 60      # para com checkpoint depois de 60 minutos
 | agent | `change_threshold` | fração dos pixels que precisa mudar para a jogada contar como "mudou a tela" (0,005 = 0,5%) |
 | agent | `still_turns` | jogadas seguidas sem mudar a tela antes do aviso (0 desliga) |
 | agent | `circle_window`, `circle_max_screens` | avisa quando as últimas N jogadas só alternaram entre poucas telas (andando em círculo) |
+| agent | `text_box_min` | se a caixa de texto fecha no meio das teclas, as que sobram não são apertadas (um A a mais reabriria a conversa); 0 desliga |
+| agent | `text_settle_max_frames` | com a caixa de texto aberta, espera até esse tanto de frames o texto terminar de aparecer antes do print |
 | run | `checkpoint_every` | checkpoint a cada N turnos (além dos marcos) |
 | run | `save_frames` | salvar o print de cada turno |
 | run | `record_video`, `record_every_frames` | gravar a gameplay para o vídeo |

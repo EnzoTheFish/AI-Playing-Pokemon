@@ -118,7 +118,7 @@ class Memory:
 
     # -- prompt -------------------------------------------------------------
     def render(self, turn: int, stuck_count: int, ram_text: str | None = None,
-               motion_warning: str | None = None) -> str:
+               motion_warning: str | None = None, cut_note: str | None = None) -> str:
         parts = [f"Turno {turn}."]
         parts += ["", "## Objetivo atual", self.s.goal or "(nenhum ainda; defina um com set_goal)"]
         parts += ["", "## Suas anotações"]
@@ -137,6 +137,8 @@ class Memory:
             warnings.append(
                 f"Esta mesma tela apareceu {stuck_count} vezes nos últimos {len(self.s.screen_hashes)} turnos. "
                 "Você parece preso. Pare, pense no que já tentou e tente algo diferente.")
+        if cut_note:
+            warnings.append(cut_note)
         if self.s.feedback:
             warnings.append("Problemas na sua última resposta: " + " ".join(self.s.feedback))
         if warnings:
@@ -159,6 +161,8 @@ def format_entry(e: dict) -> str:
     if len(reason) > 160:
         reason = reason[:157] + "..."
     line = f"- t{e.get('turn')}: [{buttons}] {reason} ({changed})"
+    if e.get("cut"):
+        line += f" [a caixa de texto fechou; não apertei {' '.join(e['cut'])}]"
     if e.get("goal_changed"):
         line += f" [novo objetivo: {e['goal_changed']}]"
     return line

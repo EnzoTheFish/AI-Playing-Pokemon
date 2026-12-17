@@ -57,6 +57,8 @@ DEFAULTS: dict = {
         "still_turns": 3,
         "circle_window": 12,
         "circle_max_screens": 3,
+        "text_box_min": 0.35,
+        "text_settle_max_frames": 120,
     },
     "run": {
         "runs_dir": "runs",
