@@ -69,14 +69,15 @@ def resume_config(args, resume_dir: Path) -> dict:
     from agent.config import deep_merge
     saved = json.loads((resume_dir / "config.json").read_text(encoding="utf-8"))["config"]
     cfg = load_config(args.config)
-    prices = cfg["llm"].get("prices", {})
+    # Preço, espera e limites vêm sempre do config atual: podem ter mudado, e o modelo também.
+    current = {k: cfg["llm"][k] for k in ("prices", "timeout_s", "max_retries", "max_requests_per_minute")
+               if k in cfg["llm"]}
     # Mantém o que define a execução (modelo, prompt, modo); o resto vem do config atual.
     for section in ("llm", "agent"):
         cfg[section].update(saved.get(section, {}))
-    # Preço vem sempre do config atual: a tabela pode ter mudado, e o modelo também.
     for key in ("price_input_per_m", "price_output_per_m"):
         cfg["llm"].pop(key, None)
-    cfg["llm"]["prices"] = prices
+    cfg["llm"].update(current)
     if saved.get("emulator", {}).get("mode") == "mock":
         cfg["emulator"]["mode"] = "mock"  # o savestate falso só funciona no emulador falso
     return deep_merge(cfg, build_overrides(args))

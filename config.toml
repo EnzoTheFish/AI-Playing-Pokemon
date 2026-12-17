@@ -29,7 +29,7 @@ thinking_level = "low"         # "" desliga; valores: minimal, low, medium, high
 include_thoughts = true        # grava o resumo do raciocínio no log
 temperature = 1.0
 max_output_tokens = 1024
-timeout_s = 60
+timeout_s = 120                # modelos maiores podem levar mais de 1 minuto
 max_requests_per_minute = 10   # respeite o limite do seu plano no AI Studio
 image_scale = 2                # 240x160 -> 480x320
 
