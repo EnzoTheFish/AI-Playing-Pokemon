@@ -71,3 +71,23 @@ def test_text_box_detected_only_with_box(tmp_path):
 def test_describe_cut_names_pressed_and_skipped():
     msg = screen.describe_cut(["A", "A"], ["A", "A", "A"])
     assert "[A A]" in msg and "[A A A]" in msg and "mesma conversa" in msg
+
+
+def test_grid_adds_margin_and_keeps_game_visible(tmp_path):
+    import io
+
+    from agent.loop import prepare_image
+
+    p = tmp_path / "f.png"
+    frame(0).save(p)
+    plain, h1 = prepare_image(p, 2)
+    gridded, h2 = prepare_image(p, 2, grid=True)
+    assert h1 == h2  # o hash é da tela original, com ou sem grade
+    a = Image.open(io.BytesIO(plain))
+    b = Image.open(io.BytesIO(gridded)).convert("RGB")
+    m = screen.GRID_MARGIN
+    assert a.size == (480, 320) and b.size == (480 + m, 320 + m)
+    # no meio de um quadrado o jogo aparece sem mudança; na linha da grade fica mais escuro
+    assert b.getpixel((m + 40, m + 40)) == a.convert("RGB").getpixel((40, 40))
+    line = b.getpixel((m + 64, m + 40))
+    assert sum(line) < sum(a.convert("RGB").getpixel((64, 40)))

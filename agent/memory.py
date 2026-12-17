@@ -118,7 +118,8 @@ class Memory:
 
     # -- prompt -------------------------------------------------------------
     def render(self, turn: int, stuck_count: int, ram_text: str | None = None,
-               motion_warning: str | None = None, cut_note: str | None = None) -> str:
+               motion_warning: str | None = None, cut_note: str | None = None,
+               image_note: str | None = None) -> str:
         parts = [f"Turno {turn}."]
         parts += ["", "## Objetivo atual", self.s.goal or "(nenhum ainda; defina um com set_goal)"]
         parts += ["", "## Suas anotações"]
@@ -146,6 +147,8 @@ class Memory:
         if ram_text:
             parts += ["", "## Dados do jogo (modo assistido)", ram_text]
         parts += ["", "A imagem anexa é a tela atual do jogo. Decida o próximo passo e chame press_buttons."]
+        if image_note:
+            parts.append(image_note)
         return "\n".join(parts)
 
 

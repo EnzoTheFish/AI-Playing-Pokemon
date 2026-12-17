@@ -101,3 +101,58 @@ def describe_cut(done: list[str], skipped: list[str]) -> str:
             f"Não apertei o resto [{' '.join(skipped)}], porque um A a mais de frente para alguém "
             "começa a mesma conversa de novo. Se a fala que você vê se repete do começo, "
             "a conversa já acabou: siga em frente.")
+
+
+# Grade de quadrados: no mapa do FireRed cada passo anda um quadrado de 16x16 pixels,
+# e a câmera deixa o personagem sempre no mesmo quadrado da tela: x 112-127 e y 72-87.
+# As colunas começam em x = 0; as linhas começam em y = 8, então sobra meia linha em
+# cima e meia embaixo. Conferido no emulador (cercas, flores, tapete da porta).
+TILE = 16
+GRID_Y0 = 8
+PLAYER_X, PLAYER_Y = 112, 72
+GRID_MARGIN = 22  # borda (em pixels da imagem ampliada) onde vão os números
+
+GRID_NOTE = ("A imagem tem uma grade por cima do jogo: cada quadrado é um passo. "
+             "Os números na borda dizem a quantos passos cada coluna e cada linha estão do "
+             "seu personagem (0 é onde ele está; negativo é à esquerda ou acima). "
+             "Use a grade para contar os passos até portas, pessoas e passagens antes de andar. "
+             "Ela vale para o mapa; em menus e batalhas, ignore.")
+
+
+def draw_grid(img: Image.Image, scale: int) -> Image.Image:
+    """Desenha a grade e os números de distância numa borda, sem cobrir o jogo.
+
+    img já vem ampliada (scale vezes a tela de 240x160).
+    """
+    from PIL import ImageDraw, ImageFont
+
+    scale = max(1, scale)
+    step = TILE * scale
+    w, h = img.size
+    m = GRID_MARGIN
+    out = Image.new("RGB", (w + m, h + m), (255, 255, 255))
+    game = img.convert("RGBA")
+    overlay = Image.new("RGBA", game.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(overlay)
+    for x in range(0, w + 1, step):
+        d.line([(x, 0), (x, h)], fill=(0, 0, 0, 70))
+    for y in range(GRID_Y0 * scale, h + 1, step):
+        d.line([(0, y), (w, y)], fill=(0, 0, 0, 70))
+    px, py = PLAYER_X * scale, PLAYER_Y * scale
+    d.rectangle([px, py, px + step - 1, py + step - 1], outline=(255, 0, 0, 160))
+    out.paste(Image.alpha_composite(game, overlay).convert("RGB"), (m, m))
+    try:
+        font = ImageFont.load_default(size=max(10, 6 * scale))
+    except TypeError:  # Pillow antigo
+        font = ImageFont.load_default()
+    t = ImageDraw.Draw(out)
+    for x0 in range(0, w, step):
+        n = (x0 - px) // step
+        t.text((m + x0 + step // 2, m // 2), str(n), fill=(200, 0, 0) if n == 0 else (0, 0, 0),
+               font=font, anchor="mm")
+    for y0 in range(GRID_Y0 * scale - step, h, step):
+        top, bottom = max(0, y0), min(h, y0 + step)
+        n = (y0 - py) // step
+        t.text((m // 2, m + (top + bottom) // 2), str(n), fill=(200, 0, 0) if n == 0 else (0, 0, 0),
+               font=font, anchor="mm")
+    return out
