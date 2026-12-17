@@ -179,7 +179,13 @@ class GeminiClient:
                 if status == 429:
                     raise QuotaExhausted(f"limite de uso do Gemini atingido: {message}")
                 raise LLMError(f"Gemini respondeu HTTP {status}: {message}")
-            delay = retry_after if retry_after is not None else min(60.0, 2.0 ** attempt + random.random())
+            if retry_after is not None:
+                delay = retry_after
+            elif status == 503:
+                # Modelo sobrecarregado ("high demand"): costuma passar em minutos, então espera mais.
+                delay = min(120.0, 10.0 * 2.0 ** attempt + random.random())
+            else:
+                delay = min(60.0, 2.0 ** attempt + random.random())
             self.sleep(delay)
             attempt += 1
 

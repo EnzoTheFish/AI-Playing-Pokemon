@@ -117,3 +117,13 @@ def test_model_without_price_does_not_run():
     c = load_config(overrides={"llm": {"model": "gemini-sem-preco"}})
     with pytest.raises(LLMError, match="não tem preço"):
         GeminiClient(c, api_key="k")
+
+
+def test_overloaded_model_waits_longer():
+    err = {"error": {"code": 503, "message": "This model is currently experiencing high demand."}}
+    slept = []
+    t = FakeTransport([(503, err), (503, err), (200, OK_BODY)])
+    client = GeminiClient(cfg(), api_key="k", transport=t, sleep=slept.append)
+    res = client.decide("s", "t", None)
+    assert res.calls
+    assert 10 <= slept[0] < 11 and 20 <= slept[1] < 21
